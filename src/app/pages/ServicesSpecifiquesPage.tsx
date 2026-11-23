@@ -419,7 +419,7 @@ export function ServicesSpecifiquesPage() {
                                 <h3 className="text-lg font-bold mb-2 text-black">{service.name}</h3>
                                 {service.id === 'installation' && (
                                   <p className="text-sm text-gray-600 leading-relaxed">
-                                    Installation complète de votre totem
+                                    Installation complète de vos totems
                                   </p>
                                 )}
                               </div>
