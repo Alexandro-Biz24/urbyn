@@ -419,7 +419,7 @@ export function ServicesSpecifiquesPage() {
                                 <h3 className="text-lg font-bold mb-2 text-black">{service.name}</h3>
                                 {service.id === 'installation' && (
                                   <p className="text-sm text-gray-600 leading-relaxed">
-                                    Installation complète +1 690 € HT (facturée au panier)
+                                    Installation complète de votre totem
                                   </p>
                                 )}
                               </div>
