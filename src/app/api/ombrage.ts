@@ -78,6 +78,21 @@ export interface PatioContact {
   message: string
 }
 
+export function enregistrerPatiosHypotheses(
+  patios: Array<{
+    nom: string
+    largeur_a: number
+    largeur_b: number
+    longueur_c: number
+    longueur_d: number
+  }>,
+): Promise<{ ok: boolean; rows: number }> {
+  return apiFetch('/api/v1/ombrage/patios/hypotheses', {
+    method: 'POST',
+    body: JSON.stringify({ patios }),
+  })
+}
+
 export function fetchPatioQuote(
   patios: PatioDimensions[],
   miseEnPlace: boolean,

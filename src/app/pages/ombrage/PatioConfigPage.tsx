@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { PlanPatio, formePatio } from '../../components/ombrage/PlanPatio';
+import { enregistrerPatiosHypotheses } from '../../api/ombrage';
 import {
   MAX_PATIOS,
   cotesDuPatio,
@@ -15,9 +16,10 @@ import {
   deposerPhoto,
   ecrireSaisie,
   erreurCote,
-  erreurNom,
+  lireMetres,
   lirePhoto,
   lireSaisie,
+  nomPatio,
   patioComplet,
   patioVide,
   retirerPhoto,
@@ -103,6 +105,7 @@ export function PatioConfigPage() {
   const navigate = useNavigate();
   const [saisie, setSaisie] = useState<OmbrageSaisie>(lireSaisie);
   const [tentative, setTentative] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
   // Les photos vivent hors du state React : ce compteur force le rafraîchissement.
   const [, setVersionPhotos] = useState(0);
   const inputsPhoto = useRef<Array<HTMLInputElement | null>>([]);
@@ -146,14 +149,30 @@ export function PatioConfigPage() {
     }
   };
 
-  const continuer = () => {
+  const continuer = async () => {
     setTentative(true);
     if (!saisie.patios.every(patioComplet)) {
-      toast.error('Renseignez le nom et les quatre côtés de chaque patio pour obtenir votre estimation.');
+      toast.error('Renseignez les quatre côtés de chaque patio pour obtenir votre estimation.');
       return;
     }
     ecrireSaisie(saisie);
-    navigate('/solutions-ombrage/patio/estimation');
+    setEnvoi(true);
+    try {
+      await enregistrerPatiosHypotheses(
+        saisie.patios.map((patio, index) => ({
+          nom: nomPatio(patio, index),
+          largeur_a: lireMetres(patio.largeur1) ?? 0,
+          largeur_b: lireMetres(patio.largeur2) ?? 0,
+          longueur_c: lireMetres(patio.longueur1) ?? 0,
+          longueur_d: lireMetres(patio.longueur2) ?? 0,
+        })),
+      );
+      navigate('/solutions-ombrage/patio/estimation');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Le tableur n'a pas pu être mis à jour.");
+    } finally {
+      setEnvoi(false);
+    }
   };
 
   return (
@@ -276,18 +295,10 @@ export function PatioConfigPage() {
                             id={`patio-${index}-nom`}
                             value={patio.nom}
                             maxLength={80}
-                            required
-                            placeholder="Ex. : Patio nord"
-                            aria-invalid={tentative && erreurNom(patio.nom) ? true : undefined}
-                            aria-describedby={tentative && erreurNom(patio.nom) ? `patio-${index}-nom-erreur` : undefined}
+                            placeholder={`Ex. : Patio nord (sinon ${nomPatio(patio, index)})`}
                             onChange={(e) => modifierPatio(index, 'nom', e.target.value)}
                             className="border-gray-300 mt-1"
                           />
-                          {tentative && erreurNom(patio.nom) && (
-                            <p id={`patio-${index}-nom-erreur`} className="text-xs text-red-700 mt-1">
-                              {erreurNom(patio.nom)}
-                            </p>
-                          )}
                         </div>
 
                         <p className="text-sm font-bold text-black mb-2">Dimensions de chaque côté, en mètres</p>
@@ -399,8 +410,8 @@ export function PatioConfigPage() {
             </div>
 
             <div className="mt-10 flex justify-end">
-              <Button onClick={continuer} className="bg-black text-white hover:bg-gray-800" size="lg">
-                Obtenir mon estimation
+              <Button onClick={continuer} disabled={envoi} className="bg-black text-white hover:bg-gray-800" size="lg">
+                {envoi ? 'Enregistrement…' : 'Obtenir mon estimation'}
                 <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             </div>

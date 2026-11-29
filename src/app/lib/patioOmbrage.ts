@@ -85,13 +85,12 @@ export function cotesDuPatio(patio: PatioSaisie) {
   }
 }
 
-export function erreurNom(value: string): string | null {
-  return value.trim() ? null : 'À renseigner'
+export function nomPatio(patio: PatioSaisie, index: number): string {
+  return patio.nom.trim() || `patio ${index + 1}`
 }
 
 export function patioComplet(patio: PatioSaisie): boolean {
   return (
-    erreurNom(patio.nom) === null &&
     [patio.largeur1, patio.largeur2, patio.longueur1, patio.longueur2].every(
       (cote) => erreurCote(cote) === null,
     ) &&
@@ -196,8 +195,8 @@ function estConvexe(points: Quadrilatere): boolean {
 }
 
 export function versDimensions(patios: PatioSaisie[]): PatioDimensions[] {
-  return patios.map((patio) => ({
-    nom: patio.nom.trim(),
+  return patios.map((patio, index) => ({
+    nom: nomPatio(patio, index),
     largeur_1_mm: Math.round((lireMetres(patio.largeur1) ?? 0) * 1000),
     largeur_2_mm: Math.round((lireMetres(patio.largeur2) ?? 0) * 1000),
     longueur_1_mm: Math.round((lireMetres(patio.longueur1) ?? 0) * 1000),

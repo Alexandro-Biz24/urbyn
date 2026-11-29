@@ -150,7 +150,7 @@ export function DefinirBesoinPage() {
       <Card
         key={product.id}
         onClick={() => handleProductSelect(product.id)}
-        className="cursor-pointer transition-all hover:shadow-2xl group bg-white overflow-hidden border-2 border-slate-200 hover:border-black"
+        className="cursor-pointer transition-all hover:shadow-2xl group bg-white overflow-hidden border-2 border-slate-200 hover:border-black h-full"
       >
         <CardContent className="p-4 text-center">
           <div className="w-14 h-14 bg-white rounded-lg flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:scale-110 transition-transform">
@@ -217,6 +217,7 @@ export function DefinirBesoinPage() {
     <div className="bg-white min-h-screen pt-[var(--header-height)]">
       <ProgressSteps currentStep={1} />
 
+      <div style={{ zoom: 0.7 }}>
       <section className="pt-8 pb-20 px-6">
         <div className="max-w-6xl mx-auto text-center">
           <h1 className="text-4xl md:text-5xl font-bold mb-6 leading-tight text-black">
@@ -229,7 +230,7 @@ export function DefinirBesoinPage() {
           {/* Ensemble 1 : Produits catalogués */}
           <div className="mb-16">
             <h2 className="text-2xl font-bold mb-8 text-black">Produits</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
               {ensembleProduits.map(renderProductCard)}
             </div>
           </div>
@@ -322,6 +323,7 @@ export function DefinirBesoinPage() {
           </div>
         </div>
       </section>
+      </div>
     </div>
     </>
   );
