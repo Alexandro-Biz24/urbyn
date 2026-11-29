@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { ProgressSteps } from '../components/ProgressSteps';
 import { Card, CardContent } from '../components/ui/card';
 import type { LucideIcon } from 'lucide-react';
-import { Signpost, UtilityPole, HardHat, Box, Wind, FileText, Building2, LayoutGrid, PanelTop, Umbrella, Sparkles, CloudSun } from 'lucide-react';
+import { EchafaudageIcon, MatIcon, PalissadeIcon, PanneauChantierIcon } from '../components/icons/IconesProduits';
+import { Signpost, Box, Wind, FileText, Building2, PanelTop, Umbrella, Sparkles, CloudSun } from 'lucide-react';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import palissadeImg from 'figma:asset/palissade-bois.png';
 import totemImg from 'figma:asset/totem-urbain.png';
@@ -45,7 +46,7 @@ export function DefinirBesoinPage() {
       id: 'mat',
       title: 'Mât',
       description: "Support d'éclairage, de caméras de sécurité et de câbles aériens",
-      icon: UtilityPole
+      icon: MatIcon
     }
   ];
 
@@ -54,14 +55,14 @@ export function DefinirBesoinPage() {
       id: 'palissade',
       title: 'Palissade',
       description: 'Habillage et sécurisation de chantier',
-      icon: HardHat,
+      icon: PalissadeIcon,
       image: palissadeImg
     },
     {
       id: 'echafaudage',
       title: 'Échafaudage',
       description: 'Habillage par bâche imprimée',
-      icon: Building2,
+      icon: EchafaudageIcon,
       image: echafaudageImg
     },
     {
@@ -75,7 +76,7 @@ export function DefinirBesoinPage() {
       id: 'panneau-chantier',
       title: 'Panneau de chantier',
       description: 'Signalétique et affichage de chantier',
-      icon: LayoutGrid,
+      icon: PanneauChantierIcon,
       image: palissadeImg
     }
   ];
