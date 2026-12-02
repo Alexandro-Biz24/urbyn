@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  ArrowRight,
   CalendarCheck,
+  Check,
   Loader2,
   Minus,
   Plus,
   Wrench,
 } from 'lucide-react';
+import { recevoirEtudePatio } from '../../api/ombrage';
+import { useAuth } from '../../context/AuthContext';
 import { SEOMeta } from '../../components/SEOMeta';
 import { ProgressSteps } from '../../components/ProgressSteps';
 import { Button } from '../../components/ui/button';
@@ -59,7 +61,7 @@ function DetailParPatio({
   decrire,
 }: {
   patios: PatioQuoteLine[];
-  decrire: (patio: PatioQuoteLine) => {
+  decrire: (patio: PatioQuoteLine, index: number) => {
     resume: string;
     valeurs: Array<[string, string]>;
     velums: Modele['velumsFixes'];
@@ -74,8 +76,8 @@ function DetailParPatio({
         Détail par patio
       </summary>
       <ul className="mt-4 divide-y divide-slate-200">
-        {patios.map((patio) => {
-          const d = decrire(patio);
+        {patios.map((patio, index) => {
+          const d = decrire(patio, index);
           return (
             <li key={patio.nom} className="flex gap-4 py-4 first:pt-0">
               <div className="w-32 shrink-0">
@@ -103,8 +105,7 @@ function DetailParPatio({
 }
 
 // Mise à disposition de la couverture repliable : durée au choix, de 5 à 10 ans.
-// Les mensualités de chaque durée viennent du serveur avec le devis ; le curseur
-// ne fait que choisir celle qui s'affiche.
+// Le curseur écrit les mois dans le classeur, qui recalcule le loyer.
 function SelecteurDuree({
   dureeAnnees,
   onChange,
@@ -154,10 +155,16 @@ function ColonneRepliable({
 }) {
   const t = devis.totaux;
   const nbPatios = devis.patios.length;
-  const mensualiteTotale =
+  const mensualiteMoteur =
     t.retractable_loyers_mensuels.find((m) => m.duree_annees === dureeAnnees)?.loyer_mensuel ??
     t.retractable_loyer_mensuel;
   const forfait = devis.mise_en_place.incluse ? devis.mise_en_place.forfait : 0;
+  const dispositifPose = devis.affichage?.retractable_dispositif_pose ?? t.retractable_acquisition;
+  const avecMiseEnPlace =
+    devis.affichage?.retractable_avec_mise_en_place ??
+    (forfait > 0 ? dispositifPose + forfait : 0);
+  const loyerDuree = devis.affichage?.mensualites?.find((m) => m.duree_annees === dureeAnnees);
+  const mensualiteTotale = loyerDuree?.loyer_mensuel ?? devis.affichage?.retractable_mensualite ?? mensualiteMoteur;
 
   return (
     <section aria-labelledby="titre-repliable" className="rounded-xl border-2 border-slate-200 p-6 flex flex-col gap-4">
@@ -172,9 +179,9 @@ function ColonneRepliable({
       </header>
 
       <Rubrique titre="Acquisition">
-        <Ligne label="Dispositif posé" valeur={`${euros(t.retractable_acquisition)} HT`} fort />
-        {forfait > 0 && (
-          <Ligne label="Avec la mise en place" valeur={`${euros(t.retractable_acquisition + forfait)} HT`} />
+        <Ligne label="Dispositif posé" valeur={`${euros(dispositifPose)} HT`} fort />
+        {avecMiseEnPlace > 0 && (
+          <Ligne label="Avec la mise en place" valeur={`${euros(avecMiseEnPlace)} HT`} />
         )}
         {devis.options.verification_annuelle ? (
           <Ligne
@@ -217,15 +224,22 @@ function ColonneRepliable({
 
       <DetailParPatio
         patios={devis.patios}
-        decrire={(patio) => {
+        decrire={(patio, index) => {
           const r = patio.retractable;
           const m = modeliserPatio(patio);
+          const feuille = devis.affichage?.patios[index];
+          // Colonne du patio (B = 1 … P = 15) : acquisition ligne 15, loyer ligne 25.
           const mensualite =
+            feuille?.retractable_mensualite ??
+            loyerDuree?.patios[index] ??
             r.mise_a_disposition.mensualites.find((x) => x.duree_annees === dureeAnnees)?.loyer_mensuel ??
             r.mise_a_disposition.loyer_mensuel;
-          const valeurs: Array<[string, string]> = [['Acquisition', `${euros(r.acquisition.prix_net)} HT`]];
+          const acquisition = feuille?.retractable_dispositif_pose ?? r.acquisition.prix_net;
+          const valeurs: Array<[string, string]> = [['Acquisition', `${euros(acquisition)} HT`]];
           if (devis.options.verification_annuelle) {
-            valeurs.push(['Vérification annuelle', `${euros(r.acquisition.verification_annuelle)} HT / an`]);
+            const verification =
+              feuille?.retractable_verification_annuelle ?? r.acquisition.verification_annuelle;
+            valeurs.push(['Vérification annuelle', `${euros(verification)} HT / an`]);
           }
           valeurs.push([`Mise à disposition, ${dureeAnnees} ans`, `${euros(mensualite)} HT / mois`]);
           return {
@@ -246,6 +260,9 @@ function ColonneFixe({ devis }: { devis: PatioQuote }) {
   const t = devis.totaux;
   const nbPatios = devis.patios.length;
   const forfait = devis.mise_en_place.incluse ? devis.mise_en_place.forfait : 0;
+  const dispositifPose = devis.affichage?.fixe_dispositif_pose ?? t.fixe_acquisition;
+  const avecMiseEnPlace =
+    devis.affichage?.fixe_avec_mise_en_place ?? (forfait > 0 ? dispositifPose + forfait : 0);
 
   return (
     <section aria-labelledby="titre-fixe" className="rounded-xl border-2 border-slate-200 p-6 flex flex-col gap-4">
@@ -260,9 +277,9 @@ function ColonneFixe({ devis }: { devis: PatioQuote }) {
       </header>
 
       <Rubrique titre="Acquisition">
-        <Ligne label="Dispositif posé" valeur={`${euros(t.fixe_acquisition)} HT`} fort />
-        {forfait > 0 && (
-          <Ligne label="Avec la mise en place" valeur={`${euros(t.fixe_acquisition + forfait)} HT`} />
+        <Ligne label="Dispositif posé" valeur={`${euros(dispositifPose)} HT`} fort />
+        {avecMiseEnPlace > 0 && (
+          <Ligne label="Avec la mise en place" valeur={`${euros(avecMiseEnPlace)} HT`} />
         )}
         {devis.options.intervention_saisonniere ? (
           <>
@@ -287,10 +304,12 @@ function ColonneFixe({ devis }: { devis: PatioQuote }) {
 
       <DetailParPatio
         patios={devis.patios}
-        decrire={(patio) => {
+        decrire={(patio, index) => {
           const f = patio.fixe;
           const m = modeliserPatio(patio);
-          const valeurs: Array<[string, string]> = [['Acquisition', `${euros(f.acquisition.prix_net)} HT`]];
+          // Colonne du patio (B = 1 … P = 15), ligne 33.
+          const acquisition = devis.affichage?.patios[index]?.fixe_dispositif_pose ?? f.acquisition.prix_net;
+          const valeurs: Array<[string, string]> = [['Acquisition', `${euros(acquisition)} HT`]];
           if (devis.options.intervention_saisonniere) {
             valeurs.push(['Installation et démontage', `${euros(f.acquisition.saisonnier_annees_suivantes)} HT / an`]);
           }
@@ -371,10 +390,76 @@ function Reserves() {
   );
 }
 
+const ETUDE_EN_ATTENTE = 'pendingPatioEtude';
+
+let etudeEnCours: Promise<{ email: string }> | null = null;
+
 export function PatioChiffragePage() {
   const navigate = useNavigate();
+  const { isLoggedIn, openAuth } = useAuth();
   const { saisie, saisieValide, devis, erreur } = usePatioDevis();
   const [dureeAnnees, setDureeAnnees] = useState(saisie.dureeAnnees);
+  const [envoi, setEnvoi] = useState<'idle' | 'en-cours' | 'envoye'>('idle');
+  const [emailEtude, setEmailEtude] = useState<string | null>(null);
+  const [erreurEtude, setErreurEtude] = useState<string | null>(null);
+  const envoiRef = useRef(false);
+
+  const envoyerEtude = () => {
+    if (envoiRef.current) return;
+    envoiRef.current = true;
+    setEnvoi('en-cours');
+    setErreurEtude(null);
+    const tache = etudeEnCours ?? recevoirEtudePatio();
+    etudeEnCours = tache;
+    tache
+      .then((resultat) => {
+        sessionStorage.removeItem(ETUDE_EN_ATTENTE);
+        setEmailEtude(resultat.email);
+        setEnvoi('envoye');
+      })
+      .catch((e: unknown) => {
+        envoiRef.current = false;
+        setEnvoi('idle');
+        setErreurEtude(
+          e instanceof Error && e.message
+            ? e.message
+            : "L'envoi de l'étude a échoué. Réessayez dans un instant.",
+        );
+      })
+      .finally(() => {
+        if (etudeEnCours === tache) etudeEnCours = null;
+      });
+  };
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const enAttente = sessionStorage.getItem(ETUDE_EN_ATTENTE) === '1';
+    if (!enAttente && !etudeEnCours) return;
+    if (enAttente) sessionStorage.removeItem(ETUDE_EN_ATTENTE);
+    envoyerEtude();
+  }, [isLoggedIn]);
+
+  const recevoir = () => {
+    if (envoi === 'envoye' || envoi === 'en-cours') return;
+    if (!isLoggedIn) {
+      sessionStorage.setItem(ETUDE_EN_ATTENTE, '1');
+      openAuth('buyer', { mode: 'signup' });
+      return;
+    }
+    envoyerEtude();
+  };
+
+  const boutonEtude = (taille?: 'lg') => (
+    <Button
+      onClick={recevoir}
+      disabled={envoi !== 'idle'}
+      className="bg-black text-white hover:bg-gray-800"
+      size={taille}
+    >
+      {envoi === 'en-cours' && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+      {envoi === 'envoye' ? 'Étude envoyée' : 'Recevoir mon étude'}
+    </Button>
+  );
   const choisirDuree = (annees: number) => {
     setDureeAnnees(annees);
     ecrireSaisie({ ...saisie, dureeAnnees: annees });
@@ -397,13 +482,7 @@ export function PatioChiffragePage() {
                 <ArrowLeft className="w-4 h-4 mr-2" />
                 Retour au calibrage
               </Button>
-              <Button
-                onClick={() => navigate('/solutions-ombrage/patio/coordonnees')}
-                className="bg-black text-white hover:bg-gray-800"
-              >
-                Indiquer mes coordonnées
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
+              {boutonEtude()}
             </div>
 
             <h1 className="text-3xl md:text-4xl font-bold mb-3 text-black">Votre chiffrage</h1>
@@ -447,24 +526,27 @@ export function PatioChiffragePage() {
 
                 <ArgumentMiseADisposition nbPatios={devis.patios.length} />
 
-                {/* Suite : coordonnées et adresse du chantier, en vue du devis et du dossier complet */}
                 <div className="border-t border-slate-200 pt-8 mt-10 flex flex-wrap items-center justify-between gap-6">
                   <div className="max-w-[60ch]">
-                    <h2 className="text-xl font-bold text-black">Obtenir mon devis et mon dossier complet</h2>
-                    <p className="text-sm text-gray-600 mt-1">
-                      Indiquez vos coordonnées et l'adresse du chantier : nous établissons votre devis en bonne et
-                      due forme, avec le dossier complet de votre projet. Une visite sur site permettra de le
-                      confirmer.
-                    </p>
+                    <h2 className="text-xl font-bold text-black">Recevoir mon étude</h2>
+                    {envoi === 'envoye' && emailEtude ? (
+                      <p className="text-sm text-gray-600 mt-1 flex items-start gap-2" role="status">
+                        <Check className="w-4 h-4 mt-0.5 shrink-0" />
+                        L'étude a été envoyée à {emailEtude}.
+                      </p>
+                    ) : (
+                      <p className="text-sm text-gray-600 mt-1">
+                        Avec un compte, l'étude part sur l'email de ce compte. Sans compte, la création s'ouvre
+                        ici : l'envoi se fait dès que le compte est prêt.
+                      </p>
+                    )}
+                    {erreurEtude && (
+                      <p role="alert" className="mt-2 text-sm text-red-800">
+                        {erreurEtude}
+                      </p>
+                    )}
                   </div>
-                  <Button
-                    onClick={() => navigate('/solutions-ombrage/patio/coordonnees')}
-                    className="bg-black text-white hover:bg-gray-800"
-                    size="lg"
-                  >
-                    Indiquer mes coordonnées
-                    <ArrowRight className="w-4 h-4 ml-2" />
-                  </Button>
+                  {boutonEtude('lg')}
                 </div>
 
                 <Reserves />

@@ -1,4 +1,5 @@
 import { getApiBase, resolveApiBase } from './apiBase'
+import { loadSession } from './auth'
 import { ApiError, apiFetch } from './client'
 
 // Chiffrage « solution d'ombrage pour patio ». Le calcul est fait côté serveur :
@@ -81,6 +82,23 @@ export interface PatioQuote {
   mise_en_place: { incluse: boolean; forfait: number; prestations: string[] }
   options: { verification_annuelle: boolean; intervention_saisonniere: boolean }
   patios: PatioQuoteLine[]
+  /** Montants lus dans « Offres par patio ». Absents si le classeur ne répond pas. */
+  affichage?: {
+    retractable_dispositif_pose: number
+    retractable_avec_mise_en_place: number
+    retractable_mensualite: number
+    /** Loyers recalculés sur la plateforme pour 5 à 10 ans, sans réécrire le classeur. */
+    mensualites?: Array<{ duree_annees: number; loyer_mensuel: number; patios: number[] }>
+    fixe_dispositif_pose: number
+    fixe_avec_mise_en_place: number
+    /** Même ordre que `patios` : colonne B, puis C, jusqu'à P. */
+    patios: Array<{
+      retractable_dispositif_pose: number | null
+      retractable_verification_annuelle: number | null
+      retractable_mensualite: number | null
+      fixe_dispositif_pose: number | null
+    }>
+  }
   totaux: {
     surface_m2: number
     retractable_acquisition: number
@@ -101,6 +119,17 @@ export interface PatioContact {
   telephone: string
   societe: string
   message: string
+}
+
+/** Écrit la durée en mois dans Hypothèses!B92 et relit le loyer Q25. */
+export function appliquerDureePatio(
+  dureeAnnees: number,
+  nbPatios: number,
+): Promise<{ mois: number; retractable_mensualite: number; patios: Array<number | null> }> {
+  return apiFetch('/api/v1/ombrage/patios/duree', {
+    method: 'POST',
+    body: JSON.stringify({ duree_annees: dureeAnnees, nb_patios: nbPatios }),
+  })
 }
 
 export function enregistrerPatiosHypotheses(
@@ -142,6 +171,18 @@ export function fetchPatioQuote(
   return apiFetch('/api/v1/ombrage/patios/quote', {
     method: 'POST',
     body: JSON.stringify({ patios, ...optionsPourApi(options) }),
+  })
+}
+
+/** Envoie l'étude à l'email du compte connecté. Le corps du message est défini côté serveur. */
+export function recevoirEtudePatio(): Promise<{ email: string }> {
+  const session = loadSession()
+  if (!session) throw new Error('Non connecté')
+  return apiFetch('/api/v1/ombrage/patios/etude', {
+    method: 'POST',
+    body: JSON.stringify({
+      session: { user_id: session.user_id, email: session.email },
+    }),
   })
 }
 
