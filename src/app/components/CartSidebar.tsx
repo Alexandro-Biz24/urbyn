@@ -12,6 +12,11 @@ export function CartSidebar({ isOpen, onClose }: CartSidebarProps) {
   const { lastAddedItems } = useCart();
   const navigate = useNavigate();
 
+  const handleContinueShopping = () => {
+    onClose();
+    navigate('/configurateur');
+  };
+
   const handleViewCart = () => {
     onClose();
     navigate('/panier');
@@ -19,7 +24,7 @@ export function CartSidebar({ isOpen, onClose }: CartSidebarProps) {
 
   const handleCheckCompliance = () => {
     onClose();
-    navigate('/totem/conformite');
+    navigate('/habillage-urbain/totems/conformite');
   };
 
   const count = lastAddedItems.length;
@@ -97,7 +102,7 @@ export function CartSidebar({ isOpen, onClose }: CartSidebarProps) {
 
         {/* Footer */}
         <div className="border-t border-gray-200 p-6 space-y-3">
-          <Button onClick={onClose} variant="outline" className="w-full border border-black">
+          <Button onClick={handleContinueShopping} variant="outline" className="w-full border border-black">
             Continuer vos achats
           </Button>
           <Button onClick={handleViewCart} className="w-full bg-black hover:bg-gray-800 text-white">

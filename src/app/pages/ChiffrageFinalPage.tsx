@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ProgressSteps } from '../components/ProgressSteps';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import {
-  MapPin, ShoppingBag, Package, Truck, CheckCircle,
+  MapPin, ShoppingBag, Package, Truck, CheckCircle, Loader2,
   Phone, Mail, User, Layers, AlertTriangle, Send, ArrowLeft, Building2
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
@@ -15,6 +15,7 @@ import {
   computeMassifServiceFees,
   TOTEM_INSTALLATION_EUR,
   computeMassifShippingBySupplier,
+  massifLinesWithSupplierOrigin,
   isMassifInstallationSelected,
   isTotemInstallationSelected,
   truckDedicatedLabel,
@@ -36,8 +37,9 @@ import {
   clearAuthSignupPrefill,
   writeAuthSignupPrefill,
 } from '../lib/authSignupPrefill';
-import { createClientOrder } from '../api/orders';
-import { pricingContextFromSession } from '../lib/orderPricing';
+import { createClientOrder, type ClientOrderDetail } from '../api/orders';
+import { cartLinesFromItems, pricingContextFromSession } from '../lib/orderPricing';
+import { quoteCart, type CartOrigin } from '../api/pricing';
 
 interface DeliveryAddress {
   company?: string;
@@ -99,10 +101,6 @@ const SERVICE_LABELS: Record<string, string> = {
   dechargement: 'Déchargement',
   installation: 'Installation',
   'note-calcul': 'Note de calcul',
-  'conception-graphique': 'Conception graphique',
-  'production-graphique': 'Production graphique',
-  'reportage-photo': 'Reportage Photo',
-  survey: 'Survey',
 };
 
 const TYPE_TO_PRODUCT_PARAM: Record<string, string> = {
@@ -163,16 +161,32 @@ function massifSupplierLabel(items: { details?: Record<string, unknown> }[]): st
 
 export function ChiffrageFinalPage() {
   const navigate = useNavigate();
-  const { items, getTotalPrice, clearCart } = useCart();
+  const { items, getTotalPrice, clearCart, addItems } = useCart();
   const { isLoggedIn, session, openAuth } = useAuth();
 
   const [deliveryAddress, setDeliveryAddress] = useState<DeliveryAddress | null>(null);
+  const [massifOrigins, setMassifOrigins] = useState<CartOrigin[]>([]);
   const [servicesByProduct, setServicesByProduct] = useState<Record<string, string[]>>({});
   const [contactForm, setContactForm] = useState<ContactForm>({ firstName: '', lastName: '', email: '', phone: '' });
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const sendingRef = useRef(false);
+  const [sellsyNote, setSellsyNote] = useState<string | null>(null);
   const [totemRoadKm, setTotemRoadKm] = useState<number | null>(null);
 
-  const finishOrderSuccess = () => {
+  const sellsyNoteFrom = (order: ClientOrderDetail): string | null => {
+    const raw = order.shipping_breakdown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const sellsy = (raw as { sellsy?: { email_sent?: boolean; number?: string; message?: string } }).sellsy;
+    if (!sellsy) return null;
+    if (sellsy.email_sent) {
+      const label = sellsy.number ? ` ${sellsy.number}` : '';
+      return `Votre devis${label} a été envoyé à ${order.contact_email || 'votre adresse email'}.`;
+    }
+    return sellsy.message || "La demande est enregistrée. L'envoi du devis par email n'a pas abouti.";
+  };
+
+  const finishOrderSuccess = (note?: string | null) => {
     clearCart();
     sessionStorage.removeItem('pendingQuoteRequest');
     sessionStorage.removeItem('pendingQuoteAfterSignup');
@@ -188,6 +202,7 @@ export function ChiffrageFinalPage() {
     localStorage.removeItem('totemRoadDistanceCache_v2');
     localStorage.removeItem('totemRoadDistanceCache_v3');
     localStorage.removeItem('complianceResults');
+    setSellsyNote(note ?? null);
     setSubmitted(true);
   };
 
@@ -235,12 +250,16 @@ export function ChiffrageFinalPage() {
       phone: prev.phone || session.mobile_phone || session.fixe_phone || '',
     }));
     if (sessionStorage.getItem('pendingQuoteAfterSignup') === '1') {
+      if (sendingRef.current) return;
       sessionStorage.removeItem('pendingQuoteAfterSignup');
       clearAuthSignupPrefill();
       const raw = sessionStorage.getItem('pendingQuoteRequest');
       if (raw) {
         try {
           const pending = JSON.parse(raw);
+          sendingRef.current = true;
+          setSubmitting(true);
+          clearCart();
           createClientOrder({
             contact: pending.contact,
             deliveryAddress: pending.deliveryAddress,
@@ -252,8 +271,12 @@ export function ChiffrageFinalPage() {
             totalHT: pending.totalHT,
             ...pricingFlags(pending.deliveryAddress),
           })
-            .then(() => finishOrderSuccess())
-            .catch(() => finishOrderSuccess());
+            .then((order) => finishOrderSuccess(sellsyNoteFrom(order)))
+            .catch(() => {
+              sendingRef.current = false;
+              setSubmitting(false);
+              alert("Impossible d'enregistrer la demande. Réessayez.");
+            });
           return;
         } catch {
           /* fallthrough */
@@ -264,9 +287,9 @@ export function ChiffrageFinalPage() {
   }, [isLoggedIn, session]);
 
   useEffect(() => {
-    if (submitted) return;
+    if (submitted || submitting) return;
     if (items.length === 0) navigate('/panier');
-  }, [items, navigate, submitted]);
+  }, [items, navigate, submitted, submitting]);
 
   const itemsByType = items.reduce<Record<string, typeof items>>((acc, item) => {
     const t = item.type;
@@ -279,14 +302,47 @@ export function ChiffrageFinalPage() {
   const massifItems = itemsByType['massif'] ?? [];
   const hasMassif = massifItems.length > 0;
 
+  useEffect(() => {
+    const lines = cartLinesFromItems(items);
+    const postal = deliveryAddress?.postalCode?.trim() || '';
+    if (!lines.length || !postal) {
+      setMassifOrigins([]);
+      return;
+    }
+    let cancelled = false;
+    quoteCart({
+      lines,
+      context: pricingContextFromSession(
+        postal,
+        deliveryAddress?.city || '',
+        deliveryAddress?.country || 'France',
+      ),
+    })
+      .then((quote) => {
+        if (!cancelled) setMassifOrigins(quote.origins ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setMassifOrigins([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [items, deliveryAddress?.postalCode, deliveryAddress?.city, deliveryAddress?.country]);
+
+  const massifRoute = useMemo(
+    () => massifLinesWithSupplierOrigin(massifItems, massifOrigins),
+    [massifItems, massifOrigins],
+  );
+
   const massifShipping = useMemo(
     () =>
       computeMassifShippingBySupplier(
-        massifItems,
+        massifRoute.items,
         deliveryAddress?.postalCode,
         deliveryAddress?.country || 'France',
+        { distanceKmByOrigin: massifRoute.distanceKmByOrigin },
       ),
-    [massifItems, deliveryAddress?.postalCode, deliveryAddress?.country],
+    [massifRoute, deliveryAddress?.postalCode, deliveryAddress?.country],
   );
 
   const massifFees = computeMassifServiceFees(massifItems);
@@ -312,6 +368,7 @@ export function ChiffrageFinalPage() {
     ? Number(localStorage.getItem('shippingCostOther') || '0')
     : 0;
   const massifShipAmount = massifShipping.shippingTotal;
+  const energySurcharge = massifItems.length > 0 ? massifShipping.tonnageFeeTotal : 0;
   const totemShipAmount = hasTotem ? totemShipping.shippingTotal : 0;
   const shippingCost = massifShipAmount + totemShipAmount + panelShipStored;
 
@@ -356,7 +413,14 @@ export function ChiffrageFinalPage() {
     shippingByType[t] = panelAndOtherHT > 0 ? (typeTotal / panelAndOtherHT) * restShip : 0;
   });
 
-  const totalHT = totalProductsHT - totemDiscount + shippingCost + massifDechargementFee + massifInstallFee + totemInstallFee;
+  const totalHT =
+    totalProductsHT -
+    totemDiscount +
+    energySurcharge +
+    shippingCost +
+    massifDechargementFee +
+    massifInstallFee +
+    totemInstallFee;
   const totalTTC = totalHT * 1.2;
 
   const activePartners: Partner[] = [];
@@ -393,6 +457,7 @@ export function ChiffrageFinalPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sendingRef.current) return;
     if (!contactForm.firstName || !contactForm.lastName || !contactForm.email || !contactForm.phone) {
       alert('Veuillez remplir tous les champs pour être recontacté.');
       return;
@@ -426,11 +491,16 @@ export function ChiffrageFinalPage() {
       return;
     }
 
+    const cartSnapshot = items;
+    sendingRef.current = true;
+    setSubmitting(true);
+    clearCart();
+
     try {
-      await createClientOrder({
+      const order = await createClientOrder({
         contact: contactForm,
         deliveryAddress: deliveryAddress ?? undefined,
-        items,
+        items: cartSnapshot,
         shippingCost,
         massifInstallFee,
         massifDechargementFee,
@@ -439,11 +509,28 @@ export function ChiffrageFinalPage() {
         totalHT,
         ...pricingFlags(deliveryAddress),
       });
-      finishOrderSuccess();
+      finishOrderSuccess(sellsyNoteFrom(order));
     } catch (err) {
+      sendingRef.current = false;
+      setSubmitting(false);
+      if (cartSnapshot.length > 0) addItems(cartSnapshot);
       alert(err instanceof Error ? err.message : "Impossible d'enregistrer la commande.");
     }
   };
+
+  if (submitting && !submitted) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center px-4">
+        <div className="bg-card rounded-2xl shadow-lg p-10 max-w-md w-full text-center border border-border">
+          <Loader2 className="w-10 h-10 text-foreground animate-spin mx-auto mb-4" />
+          <h2 className="text-2xl font-semibold text-foreground mb-3">Envoi en cours</h2>
+          <p className="text-sm text-muted-foreground">
+            Création du devis et envoi du mail. Merci de patienter, le bouton n&apos;est plus actif.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (submitted) {
     return (
@@ -453,6 +540,12 @@ export function ChiffrageFinalPage() {
             <CheckCircle className="w-8 h-8 text-emerald-600" />
           </div>
           <h2 className="text-2xl font-semibold text-foreground mb-3">Demande envoyée !</h2>
+          <p className="text-sm text-foreground mb-4">
+            Consultez vos e-mails : le devis est en pièce jointe. Votre panier a été vidé et la demande apparaît dans votre historique.
+          </p>
+          {sellsyNote ? (
+            <p className="text-sm text-muted-foreground mb-4">{sellsyNote}</p>
+          ) : null}
           <div className="space-y-2 mb-6">
             {activePartners.map((p) => (
               <p key={p.name} className="text-muted-foreground text-sm">{p.note}</p>
@@ -781,6 +874,12 @@ export function ChiffrageFinalPage() {
                     <span className="font-medium">−{fmt(totemDiscount)} €</span>
                   </div>
                 )}
+                {energySurcharge > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Surcharge énergie</span>
+                    <span className="font-medium text-foreground">{fmt(energySurcharge)} €</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-muted-foreground">
                   <span className="flex items-center gap-1"><Truck className="w-3.5 h-3.5" /> Transport</span>
                   <span className="font-medium text-foreground">
@@ -923,7 +1022,8 @@ export function ChiffrageFinalPage() {
 
                 <Button
                   type="submit"
-                  className="w-full bg-white text-foreground hover:bg-white/90 h-10 text-sm font-semibold mt-1"
+                  disabled={submitting}
+                  className="w-full bg-white text-foreground hover:bg-white/90 h-10 text-sm font-semibold mt-1 disabled:opacity-60"
                 >
                   <Send className="w-4 h-4 mr-2" />
                   {isLoggedIn

@@ -17,7 +17,7 @@ const SECTIONS: SiteSection[] = [
     title: 'Pages principales',
     links: [
       { label: 'Accueil', to: '/' },
-      { label: 'Configurateur — Définir votre besoin', to: '/definir-besoin' },
+      { label: 'Configurateur — Définir votre besoin', to: '/configurateur' },
       { label: 'Contact', to: '/contact' },
       { label: 'À propos', to: '/a-propos' },
     ],
@@ -26,19 +26,19 @@ const SECTIONS: SiteSection[] = [
     title: 'Expertise',
     links: [
       { label: 'Habillage Urbain', to: '/habillage-urbain' },
-      { label: 'Habillage Thermique', to: '/habillage-thermique' },
+      { label: "Solutions d'ombrage", to: '/solutions-ombrage' },
     ],
   },
   {
     title: 'Habillage Urbain — Produits',
     links: [
-      { label: 'Totem de communication urbain', to: '/totem' },
-      { label: 'Totem — Acquisition', to: '/totem/acquisition' },
-      { label: 'Totem — Location', to: '/totem/location' },
-      { label: 'Totem Sign-IZ', to: '/totem/sign-iz' },
-      { label: 'Palissade de chantier', to: '/palissade' },
-      { label: 'Massif béton', to: '/massif/selection' },
-      { label: "Bureau d'études techniques (BET)", to: '/bet' },
+      { label: 'Totem de communication urbain', to: '/habillage-urbain/totems' },
+      { label: 'Totem — Acquisition', to: '/habillage-urbain/totems/acquisition' },
+      { label: 'Totem — Location', to: '/habillage-urbain/totems/location' },
+      { label: 'Totem Sign-IZ', to: '/habillage-urbain/totems/sign-iz' },
+      { label: 'Palissade de chantier', to: '/habillage-urbain/palissades' },
+      { label: 'Massif béton', to: '/habillage-urbain/massifs-beton' },
+      { label: "Bureau d'études techniques (BET)", to: '/bureau-d-etudes' },
     ],
   },
   {
@@ -60,7 +60,7 @@ export function PlanDuSitePage() {
     <>
       <SEOMeta
         title="Plan du site"
-        description="Retrouvez toutes les pages du site Atelier Urbanize : Habillage Urbain, Habillage Thermique, configurateur Urbyn et informations légales."
+        description="Retrouvez toutes les pages du site Atelier Urbanize : Habillage Urbain, Solutions d'ombrage, configurateur Urbyn et informations légales."
         url="/plan-du-site"
         jsonLd={breadcrumbSchema([{ name: 'Accueil', url: '/' }, { name: 'Plan du site', url: '/plan-du-site' }])}
       />

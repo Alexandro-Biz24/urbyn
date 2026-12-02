@@ -88,12 +88,12 @@ export function Header() {
                       <Link to="/habillage-urbain">Urbaine</Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
-                      <Link to="/habillage-thermique">Thermique</Link>
+                      <Link to="/solutions-ombrage">Ombrage</Link>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <Link
-                  to="/definir-besoin"
+                  to="/configurateur"
                   className="px-3 py-2 text-sm font-medium text-black hover:bg-slate-100 rounded-lg transition-colors"
                 >
                   Configurateur

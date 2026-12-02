@@ -1,40 +1,33 @@
-import { SEOMeta } from '../components/SEOMeta';
+import { SEOMeta, breadcrumbSchema } from '../components/SEOMeta';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ProgressSteps } from '../components/ProgressSteps';
 import { Card, CardContent } from '../components/ui/card';
-import { Signpost, HardHat, Box, Wind, FileText, Building2, LayoutGrid, PanelTop, Umbrella, Sparkles } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { EchafaudageIcon, MatIcon, PalissadeIcon, PanneauChantierIcon } from '../components/icons/IconesProduits';
+import { Signpost, Box, Wind, FileText, Building2, PanelTop, Umbrella, Sparkles, CloudSun } from 'lucide-react';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import palissadeImg from 'figma:asset/palissade-bois.png';
 import totemImg from 'figma:asset/totem-urbain.png';
 import massifImg from 'figma:asset/massif-beton-cubique.png';
 import echafaudageImg from 'figma:asset/echafaudage.png';
+import ombrageFacadeImg from 'figma:asset/solution-ombrage-facade.jpeg';
+import ombragePatioImg from 'figma:asset/solution-ombrage-patio.jpeg';
+import cielDeRueImg from 'figma:asset/ciel-de-rue.jpg';
+
+interface ProductCard {
+  id: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  image?: string;
+}
 
 export function DefinirBesoinPage() {
   const navigate = useNavigate();
 
-  const ensemble1 = [
-    {
-      id: 'totem',
-      title: 'Totem',
-      description: 'Signalétique verticale pour expositions',
-      icon: Signpost,
-      image: totemImg
-    },
-    {
-      id: 'palissade',
-      title: 'Palissade',
-      description: 'Habillage et sécurisation de chantier',
-      icon: HardHat,
-      image: palissadeImg
-    },
-    {
-      id: 'facade-echafaudage',
-      title: 'Façade et Échafaudage',
-      description: 'Habillage par bâche imprimée',
-      icon: Building2,
-      image: echafaudageImg
-    },
+  // Produits catalogués, avec parcours d'estimation en ligne.
+  const ensembleProduits = [
     {
       id: 'massif-beton',
       title: 'Massif béton',
@@ -43,10 +36,47 @@ export function DefinirBesoinPage() {
       image: massifImg
     },
     {
+      id: 'totem',
+      title: 'Totem',
+      description: 'Signalétique verticale pour expositions',
+      icon: Signpost,
+      image: totemImg
+    },
+    {
+      id: 'mat',
+      title: 'Mât',
+      description: "Support d'éclairage, de caméras de sécurité et de câbles aériens",
+      icon: MatIcon
+    }
+  ];
+
+  const ensembleUrbain = [
+    {
+      id: 'palissade',
+      title: 'Palissade',
+      description: 'Habillage et sécurisation de chantier',
+      icon: PalissadeIcon,
+      image: palissadeImg
+    },
+    {
+      id: 'echafaudage',
+      title: 'Échafaudage',
+      description: 'Habillage par bâche imprimée',
+      icon: EchafaudageIcon,
+      image: echafaudageImg
+    },
+    {
+      id: 'facade',
+      title: 'Façade',
+      description: 'Habillage par bâche imprimée',
+      icon: Building2,
+      image: echafaudageImg
+    },
+    {
       id: 'panneau-chantier',
       title: 'Panneau de chantier',
       description: 'Signalétique et affichage de chantier',
-      icon: LayoutGrid,
+      icon: PanneauChantierIcon,
       image: palissadeImg
     }
   ];
@@ -68,21 +98,30 @@ export function DefinirBesoinPage() {
     }
   ];
 
-  // Habillage thermique : pas encore de catalogue ni de tarif en ligne, ces
-  // solutions sont chiffrées sur mesure. Les cartes n'ont pas de visuel tant
-  // que nous n'avons pas de photos des produits.
-  const ensembleThermique = [
+  // Solutions d'ombrage : pas encore de catalogue ni de tarif en ligne, elles
+  // sont chiffrées sur mesure. Les cartes sans photo disponible n'affichent
+  // que leur icône.
+  const ensembleOmbrage = [
     {
-      id: 'toile-facade',
-      title: 'Toile de protection pour façade',
+      id: 'ombrage-facade',
+      title: "Solution d'ombrage pour façade",
       description: 'Réduction de la chaleur reçue par le bâti',
-      icon: PanelTop
+      icon: PanelTop,
+      image: ombrageFacadeImg
     },
     {
-      id: 'toile-patio',
-      title: 'Toile de protection pour patio',
+      id: 'ombrage-patio',
+      title: "Solution d'ombrage pour patio",
       description: 'Réduction de la chaleur reçue par les patios',
-      icon: Umbrella
+      icon: Umbrella,
+      image: ombragePatioImg
+    },
+    {
+      id: 'ciel-de-rue',
+      title: 'Ciel de Rue',
+      description: 'Ombrage urbain pour rendre un passage de rue agréable sous la chaleur du soleil',
+      icon: CloudSun,
+      image: cielDeRueImg
     },
     {
       id: 'film-solaire',
@@ -92,28 +131,70 @@ export function DefinirBesoinPage() {
     }
   ];
 
-  const handleThermiqueSelect = () => {
+  const handleOmbrageSelect = (solutionId: string) => {
+    // Le patio dispose d'un parcours de chiffrage en ligne, qui s'ouvre sur la
+    // présentation des deux solutions.
+    if (solutionId === 'ombrage-patio') {
+      navigate('/solutions-ombrage/patio');
+      return;
+    }
     toast.info('Chiffrage sur mesure', {
       description:
-        "L'habillage thermique est étudié au cas par cas. Décrivez-nous votre projet et nous revenons vers vous avec une proposition."
+        "Ces solutions sont étudiées au cas par cas. Décrivez-nous votre projet et nous revenons vers vous avec une proposition."
     });
     navigate('/contact');
   };
 
+  const renderProductCard = (product: ProductCard) => {
+    const Icon = product.icon;
+    return (
+      <Card
+        key={product.id}
+        onClick={() => handleProductSelect(product.id)}
+        className="cursor-pointer transition-all hover:shadow-2xl group bg-white overflow-hidden border-2 border-slate-200 hover:border-black h-full"
+      >
+        <CardContent className="p-4 text-center">
+          <div className="w-14 h-14 bg-white rounded-lg flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:scale-110 transition-transform">
+            <Icon className="w-7 h-7 text-black" strokeWidth={2.5} />
+          </div>
+          <h4 className="text-base font-bold mb-2 text-black group-hover:underline">
+            {product.title}
+          </h4>
+          <p className="text-black text-xs mb-4 leading-tight">
+            {product.description}
+          </p>
+          {product.image && (
+            <div className="relative h-32 overflow-hidden rounded-lg">
+              <ImageWithFallback
+                src={product.image}
+                alt={product.title}
+                className="w-full h-full object-cover transition-transform group-hover:scale-105"
+              />
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
   const handleProductSelect = (productId: string) => {
-    if (productId === 'facade-echafaudage') {
+    if (productId === 'echafaudage' || productId === 'facade' || productId === 'mat') {
+      const libelle =
+        productId === 'echafaudage' ? "L'habillage d'échafaudage"
+        : productId === 'facade' ? "L'habillage de façade"
+        : 'Le mât';
       toast.info("Service bientôt disponible", {
-        description: "L'habillage Façade et Échafaudage est un service sur mesure. Contactez notre bureau d'étude via le chat pour plus d'informations."
+        description: `${libelle} est un service sur mesure. Contactez notre bureau d'étude via le chat pour plus d'informations.`
       });
       return;
     }
 
     // Palissade va directement aux services d'accompagnement
     if (productId === 'palissade') {
-      navigate(`/services-additionnels/${productId}`);
+      navigate(`/configurateur/${productId}/services-additionnels`);
     } else {
       // Totem et autres vont aux services spécifiques
-      navigate(`/services-specifiques/${productId}`);
+      navigate(`/configurateur/${productId}/services-specifiques`);
     }
   };
 
@@ -124,7 +205,8 @@ export function DefinirBesoinPage() {
       });
       return;
     }
-    navigate(`/${serviceId}`);
+    // Seules les études (BET) mènent à une page propre ; le cahier des charges est traité plus haut.
+    navigate(serviceId === 'bet' ? '/bureau-d-etudes' : `/${serviceId}`);
   };
 
   return (
@@ -132,11 +214,13 @@ export function DefinirBesoinPage() {
       <SEOMeta
         title="Configurez votre projet"
         description="Définissez votre besoin en mobilier urbain temporaire : totem, palissade, massif béton ou étude BET. Obtenez une estimation en quelques clics."
-        url="/definir-besoin"
+        url="/configurateur"
+        jsonLd={breadcrumbSchema([{ name: 'Accueil', url: '/' }, { name: 'Configurateur', url: '/configurateur' }])}
       />
     <div className="bg-white min-h-screen pt-[var(--header-height)]">
       <ProgressSteps currentStep={1} />
 
+      <div style={{ zoom: 0.7 }}>
       <section className="pt-8 pb-20 px-6">
         <div className="max-w-6xl mx-auto text-center">
           <h1 className="text-4xl md:text-5xl font-bold mb-6 leading-tight text-black">
@@ -146,55 +230,35 @@ export function DefinirBesoinPage() {
             Sélectionnez le type de solution souhaitée pour obtenir une estimation instantanée
           </p>
 
-          {/* Ensemble 1 : Produits */}
+          {/* Ensemble 1 : Produits catalogués */}
           <div className="mb-16">
-            <h2 className="text-2xl font-bold mb-8 text-black">Solutions</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
-              {ensemble1.map((product) => {
-                const Icon = product.icon;
-                return (
-                  <Card
-                    key={product.id}
-                    onClick={() => handleProductSelect(product.id)}
-                    className="cursor-pointer transition-all hover:shadow-2xl group bg-white overflow-hidden border-2 border-slate-200 hover:border-black"
-                  >
-                    <CardContent className="p-4 text-center">
-                      <div className="w-14 h-14 bg-white rounded-lg flex items-center justify-center mx-auto mb-4 shadow-lg group-hover:scale-110 transition-transform">
-                        <Icon className="w-7 h-7 text-black" strokeWidth={2.5} />
-                      </div>
-                      <h4 className="text-base font-bold mb-2 text-black group-hover:underline">
-                        {product.title}
-                      </h4>
-                      <p className="text-black text-xs mb-4 leading-tight">
-                        {product.description}
-                      </p>
-                      <div className="relative h-32 overflow-hidden rounded-lg">
-                        <ImageWithFallback
-                          src={product.image}
-                          alt={`${product.title}`}
-                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                        />
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+            <h2 className="text-2xl font-bold mb-8 text-black">Produits</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+              {ensembleProduits.map(renderProductCard)}
             </div>
           </div>
 
-          {/* Ensemble 2 : Habillage thermique */}
+          {/* Ensemble 2 : Habillage urbain */}
           <div className="mb-16">
-            <h2 className="text-2xl font-bold mb-2 text-black">Habillage thermique</h2>
+            <h2 className="text-2xl font-bold mb-8 text-black">Habillage urbain</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              {ensembleUrbain.map(renderProductCard)}
+            </div>
+          </div>
+
+          {/* Ensemble 3 : Solutions d'ombrage */}
+          <div className="mb-16">
+            <h2 className="text-2xl font-bold mb-2 text-black">Solutions d'ombrage</h2>
             <p className="text-sm text-gray-600 mb-8">
               Solutions chiffrées sur mesure — décrivez-nous votre projet
             </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {ensembleThermique.map((solution) => {
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              {ensembleOmbrage.map((solution) => {
                 const Icon = solution.icon;
                 return (
                   <Card
                     key={solution.id}
-                    onClick={handleThermiqueSelect}
+                    onClick={() => handleOmbrageSelect(solution.id)}
                     className="cursor-pointer transition-all hover:shadow-2xl group bg-white overflow-hidden border-2 border-slate-200 hover:border-black"
                   >
                     <CardContent className="p-6 text-center">
@@ -204,9 +268,20 @@ export function DefinirBesoinPage() {
                       <h4 className="text-base font-bold mb-2 text-black group-hover:underline">
                         {solution.title}
                       </h4>
-                      <p className="text-black text-xs leading-tight">
-                        {solution.description}
-                      </p>
+                      {solution.description && (
+                        <p className="text-black text-xs leading-tight">
+                          {solution.description}
+                        </p>
+                      )}
+                      {'image' in solution && solution.image && (
+                        <div className="relative h-32 overflow-hidden rounded-lg mt-4">
+                          <ImageWithFallback
+                            src={solution.image}
+                            alt={solution.title}
+                            className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                          />
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 );
@@ -214,7 +289,7 @@ export function DefinirBesoinPage() {
             </div>
           </div>
 
-          {/* Ensemble 3 : Services d'étude */}
+          {/* Ensemble 4 : Services d'étude */}
           <div>
             <h2 className="text-2xl font-bold mb-8 text-black">Accompagnements</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
@@ -251,6 +326,7 @@ export function DefinirBesoinPage() {
           </div>
         </div>
       </section>
+      </div>
     </div>
     </>
   );
