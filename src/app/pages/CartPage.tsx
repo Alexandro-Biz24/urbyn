@@ -23,7 +23,7 @@ import {
 } from '../lib/totemShipping';
 import { useLivraisonTotems } from '../lib/useLivraisonTotems';
 import {
-  totemVolumeDiscountAmount,
+  remiseTotemsCommande,
   totemVolumeDiscountPercentLabel,
 } from '../lib/totemDiscount';
 import { maxPanelsForTotemQty } from '../lib/totemPanels';
@@ -271,7 +271,7 @@ export function CartPage() {
 
   const totalTotemQty     = totemItems.reduce((s, i) => s + i.quantity, 0);
   const totemSubtotal     = totemItems.reduce((s, i) => s + i.price * i.quantity, 0);
-  const totemDiscount     = totemVolumeDiscountAmount(totemSubtotal, totalTotemQty);
+  const totemDiscount     = remiseTotemsCommande(totemItems, totalTotemQty);
   const totemDiscountPct  = totemVolumeDiscountPercentLabel(totalTotemQty);
   const productsHT        = productItems.reduce((s, i) => s + i.price * i.quantity, 0) - totemDiscount;
 
@@ -447,7 +447,7 @@ export function CartPage() {
                                 Mise à disposition : {(item.details.loyerMensuelUnitaire * item.quantity).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}€ HT/mois pendant {item.details.dureeMois} mois
                               </p>
                             ) : (
-                              <p className="text-xs text-gray-400 mt-0.5">{item.price.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ HT / unité</p>
+                              <p className="text-xs text-gray-400 mt-0.5">{item.price.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ HT{item.details?.mode === 'location' ? ' / mois' : ' / unité'}</p>
                             )}
                             <div className="mt-3">
                               <QuantityControl value={item.quantity} onChange={v => updateQuantity(item.id, v)} />

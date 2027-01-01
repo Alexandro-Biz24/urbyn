@@ -6,7 +6,7 @@ import { ProgressSteps } from '../../components/ProgressSteps'
 import { SEOMeta } from '../../components/SEOMeta'
 import { useCart } from '../../context/CartContext'
 import {
-  totemVolumeDiscountAmount,
+  prixUnitaireTotem,
   totemVolumeDiscountPercentLabel,
 } from '../../lib/totemDiscount'
 import {
@@ -66,9 +66,9 @@ export function TotemReglementPage() {
 
   const totemsBrutHT = totem ? totem.price * totem.quantity : 0
   const quantiteTotale = commande.totemsDejaAuPanier + commande.quantite
-  const remiseHT = totemVolumeDiscountAmount(totemsBrutHT, quantiteTotale)
+  const totemsHT = totem ? prixUnitaireTotem(totem, quantiteTotale) * totem.quantity : 0
+  const remiseHT = Math.round((totemsBrutHT - totemsHT) * 100) / 100
   const remiseLibelle = totemVolumeDiscountPercentLabel(quantiteTotale)
-  const totemsHT = totemsBrutHT - remiseHT
   const panneauxHT = panneaux.reduce((s, l) => s + l.price * l.quantity, 0)
   const nbPanneaux = panneaux.reduce((s, l) => s + l.quantity, 0)
   const lestsHT = lests.reduce((s, l) => s + l.price * l.quantity, 0)

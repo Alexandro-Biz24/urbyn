@@ -1,28 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Check, ChevronRight, Info, Package, Truck } from 'lucide-react'
+import { format } from 'date-fns'
+import { fr } from 'date-fns/locale'
+import { ArrowRight, Check, Info, Loader2, Package, ShieldCheck, Truck } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent } from '../../components/ui/card'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../../components/ui/select'
 import { ProgressSteps } from '../../components/ProgressSteps'
 import { FicheTechniqueButton } from '../../components/FicheTechniqueButton'
 import { ImageWithFallback } from '../../components/figma/ImageWithFallback'
-import { useCart, type CartItem } from '../../context/CartContext'
-import { loyerMensuelProduit } from '../../lib/totemLoyer'
-import {
-  CHEMIN_REGLEMENT_TOTEM,
-  memoriserCommandeTotem,
-} from '../../lib/totemReglement'
-import { usePostalCities } from '../../lib/postalCities'
+import { DeliveryAddressForm, type DeliveryAddress } from '../../components/DeliveryAddressForm'
+import { useAuth } from '../../context/AuthContext'
 import {
   imgCaissonBois80,
   imgCaissonBois120,
@@ -31,10 +21,19 @@ import {
   imgCaissonBoisVignette,
 } from '../../assets/images'
 import {
+  fetchTotemBallasts,
   fetchTotemProductDetail,
-  formatPriceEur,
+  formatPrixFeuille,
+  recevoirDevisTotem,
+  type TotemDevisDemande,
   type TotemProductDetail,
 } from '../../api/totem'
+import {
+  enregistrerConfigTotem,
+  enregistrerContexteConformite,
+  lireChoixConformite,
+  lireConfigTotem,
+} from '../../lib/totemConformite'
 import { TOTEM_INSTALLATION_EUR, isTotemInstallationSelected } from '../../lib/massifShipping'
 import {
   computeTotemPanelPrintPrice,
@@ -47,31 +46,73 @@ import {
 import {
   TOTEM_TRUCK_CAPACITY,
   computeTotemShipping,
-  countTotemUnits,
   resolveTotemRoadDistanceKm,
 } from '../../lib/totemShipping'
 import {
-  totemVolumeDiscountAmount,
+  loyerSelonDuree,
+  prixAchatSelonQuantite,
   totemVolumeDiscountBanner,
   totemVolumeDiscountPercentLabel,
+  type TarifAchatTotem,
 } from '../../lib/totemDiscount'
-import { estimateProduct, type EstimateResult, type PricingOffer } from '../../api/pricing'
-import { cartLinesFromItems, pricingContextFromSession, totemTransportSelected } from '../../lib/orderPricing'
-import { EstimateOfferPopup } from '../../components/EstimateOfferPopup'
+import { dureeEnJours, lirePeriodeLocation, moisDeLocation, periodeCoherente } from '../../lib/periodeLocation'
+import { totemTransportSelected } from '../../lib/orderPricing'
 
-const POSTAL_RULES: Record<string, { pattern: RegExp; example: string }> = {
-  France: { pattern: /^\d{5}$/, example: '75011' },
-  Belgique: { pattern: /^\d{4}$/, example: '1000' },
-  Luxembourg: { pattern: /^\d{4}$/, example: '1009' },
-  Allemagne: { pattern: /^\d{5}$/, example: '10115' },
-  Suisse: { pattern: /^\d{4}$/, example: '1003' },
-  Italie: { pattern: /^\d{5}$/, example: '00100' },
-  Monaco: { pattern: /^980\d{2}$/, example: '98000' },
-  Andorre: { pattern: /^AD\d{3}$/i, example: 'AD100' },
-  Espagne: { pattern: /^\d{5}$/, example: '28001' },
+const DEVIS_EN_ATTENTE = 'pendingTotemDevis'
+
+const ADRESSE_VIDE: DeliveryAddress = {
+  company: '',
+  street: '',
+  street2: '',
+  postalCode: '',
+  city: '',
+  country: 'France',
+  specialInstructions: '',
 }
 
+function adresseInitiale(): DeliveryAddress {
+  try {
+    const complete = localStorage.getItem('deliveryAddress')
+    if (complete) {
+      const addr = JSON.parse(complete)
+      return {
+        ...ADRESSE_VIDE,
+        company: addr.company ?? '',
+        street: addr.street ?? '',
+        street2: addr.street2 ?? '',
+        postalCode: addr.postalCode ?? '',
+        city: addr.city ?? '',
+        country: addr.country ?? 'France',
+        specialInstructions: addr.specialInstructions ?? '',
+        coordinates: addr.coordinates,
+      }
+    }
+    const info = localStorage.getItem('deliveryInfo')
+    if (info) {
+      const addr = JSON.parse(info)
+      return {
+        ...ADRESSE_VIDE,
+        postalCode: addr.postalCode ?? '',
+        city: addr.city ?? '',
+        country: addr.country ?? 'France',
+      }
+    }
+  } catch {
+    /* adresse précédente illisible */
+  }
+  return ADRESSE_VIDE
+}
+
+function euros(valeur: number): number {
+  return Math.round(valeur * 100) / 100
+}
+
+type BrouillonDevis = TotemDevisDemande & { retour: string; expire: number }
+
+let devisEnCours: Promise<{ email: string; number: string }> | null = null
+
 const INSTALLATION_PRICE = TOTEM_INSTALLATION_EUR
+const TAUX_ASSURANCE = 0.0012
 
 function productImage(name: string): string {
   const n = name.toLowerCase()
@@ -102,7 +143,7 @@ export function TotemProductDetailPage() {
   const [searchParams] = useSearchParams()
   const familyId = searchParams.get('family')
   const navigate = useNavigate()
-  const { addItems, items } = useCart()
+  const { isLoggedIn, openAuth } = useAuth()
 
   const [product, setProduct] = useState<TotemProductDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -118,20 +159,19 @@ export function TotemProductDetailPage() {
   const [panelsQuantity, setPanelsQuantity] = useState(1)
   const [panelsInputValue, setPanelsInputValue] = useState('1')
   const [installationEnabled, setInstallationEnabled] = useState(installationServiceSelected)
-  const [deliveryFormOpen, setDeliveryFormOpen] = useState(false)
-  const [deliveryPostalCode, setDeliveryPostalCode] = useState('')
-  const [deliveryCity, setDeliveryCity] = useState('')
-  const [deliveryCountry, setDeliveryCountry] = useState('France')
-  const [deliveryInfoValidated, setDeliveryInfoValidated] = useState(false)
-  const [estimateOpen, setEstimateOpen] = useState(false)
-  const [estimateLoading, setEstimateLoading] = useState(false)
-  const [estimateError, setEstimateError] = useState<string | null>(null)
-  const [estimateResult, setEstimateResult] = useState<EstimateResult | null>(null)
+  const [conformiteRetenue, setConformiteRetenue] = useState(false)
+  const [lestsParUnite, setLestsParUnite] = useState(0)
+  const [prixLestHT, setPrixLestHT] = useState<number | null>(null)
+  const [nomLest, setNomLest] = useState('Lest 25 kg')
+  const configRestauree = useRef(false)
+  const [adresse, setAdresse] = useState<DeliveryAddress>(adresseInitiale)
   const transportOn = totemTransportSelected()
-  const [postalCodeError, setPostalCodeError] = useState(false)
-  const { cities: postalCities, loading: postalCitiesLoading, france: postalInFrance } =
-    usePostalCities(deliveryPostalCode, deliveryCountry)
   const [totemRoadKm, setTotemRoadKm] = useState<number | null>(null)
+  const [envoi, setEnvoi] = useState<'idle' | 'en-cours' | 'envoye'>('idle')
+  const [emailDevis, setEmailDevis] = useState<string | null>(null)
+  const [numeroDevis, setNumeroDevis] = useState<string | null>(null)
+  const [erreurDevis, setErreurDevis] = useState<string | null>(null)
+  const envoiRef = useRef(false)
 
   useEffect(() => {
     const id = Number(productId)
@@ -140,6 +180,32 @@ export function TotemProductDetailPage() {
       setLoading(false)
       return
     }
+    const ici = `${window.location.pathname}${window.location.search}`
+    const config = lireConfigTotem()
+    if (config && config.productId === id && config.retour === ici) {
+      setQuantity(config.quantity)
+      setPanelsEnabled(config.panelsEnabled)
+      setPanelsQuantity(config.panelsQuantity)
+      setPanelsInputValue(String(config.panelsQuantity))
+      configRestauree.current = true
+    }
+    const choix = lireChoixConformite()
+    if (choix && choix.productId === id && choix.retour === ici) {
+      setConformiteRetenue(choix.retenu)
+      setLestsParUnite(choix.retenu ? choix.parUnite : 0)
+      if (choix.prixUnitaire != null && choix.prixUnitaire > 0) setPrixLestHT(choix.prixUnitaire)
+      if (choix.nom) setNomLest(choix.nom)
+    }
+    fetchTotemBallasts()
+      .then((res) => {
+        const lest = res.default_ballast
+        if (!lest) return
+        if (lest.price > 0) setPrixLestHT(lest.price)
+        if (lest.product_name) setNomLest(lest.product_name)
+      })
+      .catch(() => {
+        /* le prix reste celui déjà affiché, sinon la case attend la base */
+      })
     let cancelled = false
     setLoading(true)
     fetchTotemProductDetail(id)
@@ -167,61 +233,33 @@ export function TotemProductDetailPage() {
   const panelsMax = maxPanelsForTotemQty(quantity, panelsPerUnit)
 
   useEffect(() => {
-    if (panelsEnabled) {
-      const newMax = maxPanelsForTotemQty(quantity, panelsPerUnit)
-      setPanelsQuantity(newMax)
-      setPanelsInputValue(String(newMax))
-    }
-  }, [quantity, panelsEnabled, panelsPerUnit])
-
-  useEffect(() => {
-    const saved = localStorage.getItem('deliveryInfo')
-    if (saved) {
-      const { postalCode, country, city } = JSON.parse(saved)
-      const savedCountry = country ?? 'France'
-      setDeliveryPostalCode(postalCode ?? '')
-      setDeliveryCity(city ?? '')
-      setDeliveryCountry(savedCountry)
-      const needsCity = savedCountry === 'France' || savedCountry === 'FR'
-      setDeliveryInfoValidated(Boolean(postalCode) && (!needsCity || Boolean(city)))
-    }
-  }, [])
-
-  useEffect(() => {
-    if (postalCities.length === 0) return
-    if (postalCities.length === 1) {
-      setDeliveryCity(postalCities[0])
+    if (!panelsEnabled) return
+    const newMax = maxPanelsForTotemQty(quantity, panelsPerUnit)
+    if (configRestauree.current) {
+      configRestauree.current = false
+      setPanelsQuantity((actuelle) => Math.max(1, Math.min(newMax, actuelle)))
       return
     }
-    setDeliveryCity((current) => (current && postalCities.includes(current) ? current : ''))
-  }, [postalCities])
+    setPanelsQuantity(newMax)
+    setPanelsInputValue(String(newMax))
+  }, [quantity, panelsEnabled, panelsPerUnit])
 
-  // Distance route Évreux → CP (géocodage geo.api.gouv.fr + OSRM, même source que l’adresse)
+  const adressePrete = Boolean(adresse.postalCode.trim() && adresse.city.trim())
+  const adresseComplete = adressePrete && Boolean(adresse.street.trim())
+  const destLat = adresse.coordinates?.lat
+  const destLng = adresse.coordinates?.lng
+
   useEffect(() => {
-    if (!deliveryInfoValidated || !deliveryPostalCode.trim()) {
+    if (!adressePrete) {
       setTotemRoadKm(null)
       return
     }
     let cancelled = false
-    let destCoords: { lat: number; lng: number } | null = null
-    try {
-      const full = localStorage.getItem('deliveryAddress')
-      if (full) {
-        const addr = JSON.parse(full)
-        if (
-          addr?.postalCode === deliveryPostalCode.trim() &&
-          addr?.coordinates?.lat != null &&
-          addr?.coordinates?.lng != null
-        ) {
-          destCoords = addr.coordinates
-        }
-      }
-    } catch {
-      /* ignore */
-    }
+    const destCoords =
+      destLat != null && destLng != null ? { lat: destLat, lng: destLng } : null
     resolveTotemRoadDistanceKm({
-      postalCode: deliveryPostalCode,
-      country: deliveryCountry || 'France',
+      postalCode: adresse.postalCode,
+      country: adresse.country || 'France',
       destCoords,
     }).then((km) => {
       if (!cancelled) setTotemRoadKm(km)
@@ -229,11 +267,23 @@ export function TotemProductDetailPage() {
     return () => {
       cancelled = true
     }
-  }, [deliveryInfoValidated, deliveryPostalCode, deliveryCountry])
+  }, [adressePrete, adresse.postalCode, adresse.country, destLat, destLng])
 
-  const validatePostalCode = (code: string, country: string) => {
-    const rule = POSTAL_RULES[country]
-    return rule ? rule.pattern.test(code.trim()) : code.trim().length > 0
+  const changerAdresse = (suivante: DeliveryAddress) => {
+    setAdresse(suivante)
+    try {
+      localStorage.setItem('deliveryAddress', JSON.stringify(suivante))
+      localStorage.setItem(
+        'deliveryInfo',
+        JSON.stringify({
+          postalCode: suivante.postalCode,
+          city: suivante.city,
+          country: suivante.country,
+        }),
+      )
+    } catch {
+      /* stockage indisponible */
+    }
   }
 
   const backToFamily = () => {
@@ -244,201 +294,216 @@ export function TotemProductDetailPage() {
     }
   }
 
-  const cartTotemQty = useMemo(() => countTotemUnits(items), [items])
-  const totalQuantity = cartTotemQty + quantity
-
-  const cartTotemsHT = useMemo(
-    () =>
-      items
-        .filter((i) => i.details?.itemType === 'totem')
-        .reduce((s, i) => s + i.price * i.quantity, 0),
-    [items],
-  )
-  const cartPanelsHT = useMemo(
-    () =>
-      items
-        .filter((i) => i.details?.itemType === 'panels')
-        .reduce((s, i) => s + i.price * i.quantity, 0),
-    [items],
-  )
-  const cartBalastsHT = useMemo(
-    () =>
-      items
-        .filter((i) => i.details?.itemType === 'balast')
-        .reduce((s, i) => s + i.price * i.quantity, 0),
-    [items],
-  )
-
   const panelUnitPrice = product ? computeTotemPanelPrintPrice(product) : 0
-  const discountPctLabel = totemVolumeDiscountPercentLabel(totalQuantity)
-  const discountBanner = totemVolumeDiscountBanner(totalQuantity)
-  const draftTotemsGrossHT = product ? product.price * quantity : 0
-  const draftTotemsHT =
-    draftTotemsGrossHT - totemVolumeDiscountAmount(draftTotemsGrossHT, totalQuantity)
+  const isLocation = offer.toLowerCase() === 'location'
+  const periodeLocation = isLocation ? lirePeriodeLocation('totem') : {}
+  const moisLocation = isLocation ? moisDeLocation(periodeLocation) : null
+  const loyerUnitaire = isLocation ? loyerSelonDuree(product?.loyers, moisLocation) : null
+  const achat =
+    product != null &&
+    !isLocation &&
+    product.price_lt5 != null &&
+    product.price_5 != null &&
+    product.price_10 != null
+  const tarifAchat: TarifAchatTotem | null = achat
+    ? { lt5: product!.price_lt5!, mid: product!.price_5!, ge10: product!.price_10! }
+    : null
+  const prixUnitaire =
+    loyerUnitaire != null
+      ? loyerUnitaire
+      : tarifAchat
+        ? prixAchatSelonQuantite(tarifAchat, quantity)
+        : product
+          ? product.price * (1 - (quantity >= 10 ? 0.15 : quantity >= 5 ? 0.1 : 0))
+          : 0
+  const discountPctLabel = totemVolumeDiscountPercentLabel(quantity)
+  const discountBanner = totemVolumeDiscountBanner(quantity)
+  const totemsDevisHT =
+    isLocation && loyerUnitaire != null && moisLocation
+      ? loyerUnitaire * moisLocation * quantity
+      : prixUnitaire * quantity
   const draftPanelsHT = panelsEnabled ? panelUnitPrice * panelsQuantity : 0
   const installFee = installationEnabled ? INSTALLATION_PRICE : 0
 
   const totemShipping = useMemo(
     () =>
       computeTotemShipping(
-        totalQuantity,
-        deliveryInfoValidated ? deliveryPostalCode : null,
-        deliveryCountry || 'France',
+        quantity,
+        adressePrete ? adresse.postalCode : null,
+        adresse.country || 'France',
         totemRoadKm,
       ),
-    [totalQuantity, deliveryInfoValidated, deliveryPostalCode, deliveryCountry, totemRoadKm],
+    [quantity, adressePrete, adresse.postalCode, adresse.country, totemRoadKm],
   )
 
-  const cartTotemsDiscount = totemVolumeDiscountAmount(cartTotemsHT, totalQuantity)
-  const productsHT =
-    cartTotemsHT -
-    cartTotemsDiscount +
-    cartPanelsHT +
-    cartBalastsHT +
-    draftTotemsHT +
-    draftPanelsHT
-  const shippingHT = deliveryInfoValidated ? totemShipping.shippingTotal : 0
-  const grandTotalHT = productsHT + shippingHT + installFee
-
-  type OffreRetenue = {
-    tva: string
-    name: string
-    unitPrice: number
-    addedTotal: number
-  }
-
-  const construireLignes = (supplier?: OffreRetenue): { lignes: CartItem[]; totemId: string } | null => {
-    if (!product) return null
-    const panelPrice = computeTotemPanelPrintPrice(product)
-    const panelSize = product.panel_format || '—'
-    const label = product.product_name.replace(/^totem\s+/i, '')
-    const unitPrice = supplier?.unitPrice ?? product.price
-    const totemId = `totem-product-${product.product_id}`
-
-    const batch: CartItem[] = [
-      {
-        id: totemId,
-        type: 'totem' as const,
-        name: label,
-        price: unitPrice,
-        quantity,
-        details: {
-          itemType: 'totem',
-          productId: product.product_id,
-          format: label,
-          mode: offer,
-          basePrice: product.price,
-          panelSize,
-          panelPrice,
-          panelsPerUnit,
-          companyName: supplier?.name ?? product.company_name ?? null,
-          companyTva: supplier?.tva ?? product.company_tva ?? null,
-          companyZip: product.company_zip ?? null,
-          supplierName: supplier?.name ?? null,
-          supplierTva: supplier?.tva ?? null,
-          addedTotal: supplier?.addedTotal ?? null,
-        },
-      },
-      ...(panelsEnabled
-        ? [
-            {
-              id: `panels-for-${totemId}`,
-              type: 'totem' as const,
-              name: 'Panneaux imprimés laminé anti-UV dibond 3mm',
-              price: panelPrice,
-              quantity: panelsQuantity,
-              details: {
-                itemType: 'panels',
-                productId: product.product_id,
-                forTotemId: totemId,
-                forTotemName: label,
-                panelSize,
-                format: label,
-                panelPrice,
-                panelsPerUnit,
-                companyName: product.company_name ?? null,
-                companyTva: product.company_tva ?? null,
-                companyZip: product.company_zip ?? null,
-              },
-            },
-          ]
-        : []),
-    ]
-    return { lignes: batch, totemId }
-  }
-
-  const memoriserLivraison = () => {
-    localStorage.setItem(
-      'deliveryInfo',
-      JSON.stringify({ postalCode: deliveryPostalCode, city: deliveryCity, country: deliveryCountry }),
-    )
-    localStorage.setItem('shippingCostTotem', String(totemShipping.shippingTotal))
-    localStorage.setItem('totemShippingBreakdown', JSON.stringify(totemShipping))
-  }
-
-  const handleAddToCart = (supplier?: OffreRetenue) => {
-    const commande = construireLignes(supplier)
-    if (!commande) return
-    addItems(commande.lignes)
-    memoriserLivraison()
-  }
-
-  const handleEstimate = async () => {
-    if (!product) return
-    if (transportOn && !validatePostalCode(deliveryPostalCode, deliveryCountry)) {
-      setPostalCodeError(true)
-      setDeliveryFormOpen(true)
-      return
-    }
-    setEstimateLoading(true)
-    setEstimateError(null)
-    setEstimateResult(null)
-    setEstimateOpen(true)
-    try {
-      const result = await estimateProduct({
-        product_id: product.product_id,
-        quantity,
-        cart: cartLinesFromItems(items),
-        context: pricingContextFromSession(deliveryPostalCode, deliveryCity, deliveryCountry),
-      })
-      setEstimateResult(result)
-    } catch (err) {
-      setEstimateError(err instanceof Error ? err.message : 'Estimation impossible.')
-    } finally {
-      setEstimateLoading(false)
-    }
-  }
-
-  const handlePickOffer = (offreChoisie: PricingOffer) => {
-    setEstimateOpen(false)
-    const retenue: OffreRetenue = {
-      tva: offreChoisie.supplier_tva,
-      name: offreChoisie.supplier_name,
-      unitPrice: offreChoisie.unit_price,
-      addedTotal: offreChoisie.added_total,
-    }
-    const loyerMensuelUnitaire = product
-      ? loyerMensuelProduit(product.product_name, product.dimensions_label)
+  const shippingUnitaireHT = transportOn && adressePrete ? totemShipping.shippingTotal : 0
+  const shippingHT = isLocation ? shippingUnitaireHT * 2 : shippingUnitaireHT
+  const tarifAchatAssurance: TarifAchatTotem | null =
+    product?.price_lt5 != null && product.price_5 != null && product.price_10 != null
+      ? { lt5: product.price_lt5, mid: product.price_5, ge10: product.price_10 }
       : null
-    const commande = construireLignes(retenue)
-    // Acquisition avec loyer connu : l'utilisateur choisit son mode de règlement avant le panier.
-    if (commande && product && offer.toLowerCase() === 'acquisition' && loyerMensuelUnitaire !== null) {
-      memoriserLivraison()
-      memoriserCommandeTotem({
-        lignes: commande.lignes,
-        totemId: commande.totemId,
-        produit: product.product_name.replace(/^totem\s+/i, ''),
-        quantite: quantity,
-        loyerMensuelUnitaire,
-        installationHT: installFee,
-        totemsDejaAuPanier: cartTotemQty,
-        retour: `${window.location.pathname}${window.location.search}`,
+  const valeurMarchandeHT =
+    isLocation && tarifAchatAssurance
+      ? prixAchatSelonQuantite(tarifAchatAssurance, quantity) * quantity
+      : 0
+  const assuranceHT = isLocation ? euros(valeurMarchandeHT * TAUX_ASSURANCE) : 0
+  const lestsQuantite = conformiteRetenue ? lestsParUnite * quantity : 0
+  const lestsHT = prixLestHT != null ? lestsQuantite * prixLestHT : 0
+  const totalDevisHT =
+    totemsDevisHT + draftPanelsHT + installFee + shippingHT + assuranceHT + lestsHT
+
+  const ouvrirConformite = () => {
+    if (!product) return
+    const retour = `${window.location.pathname}${window.location.search}`
+    enregistrerConfigTotem({
+      retour,
+      productId: product.product_id,
+      quantity,
+      panelsEnabled,
+      panelsQuantity,
+    })
+    enregistrerContexteConformite({
+      retour,
+      productId: product.product_id,
+      productName: product.product_name,
+      format: product.product_name.replace(/^totem\s+/i, ''),
+      quantity,
+      sku: product.client_sku,
+    })
+    try {
+      localStorage.setItem('deliveryAddress', JSON.stringify(adresse))
+      localStorage.setItem(
+        'deliveryInfo',
+        JSON.stringify({
+          postalCode: adresse.postalCode,
+          city: adresse.city,
+          country: adresse.country,
+        }),
+      )
+    } catch {
+      /* stockage indisponible */
+    }
+    navigate('/habillage-urbain/totems/conformite')
+  }
+
+  const brouillonDevis = (): TotemDevisDemande | null => {
+    if (!product || !adresseComplete) return null
+    if (isLocation && (loyerUnitaire == null || !moisLocation || !periodeCoherente(periodeLocation))) return null
+    if (lestsQuantite > 0 && prixLestHT == null) return null
+    const label = product.product_name.replace(/^totem\s+/i, '')
+    const description = [
+      product.dimensions_label,
+      product.panel_format ? `Format panneau ${product.panel_format}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    return {
+      mode: isLocation ? 'location' : 'acquisition',
+      produit: label,
+      quantite: quantity,
+      mois: isLocation ? moisLocation : null,
+      loyer_mensuel_ht: isLocation ? euros(loyerUnitaire ?? 0) : null,
+      debut:
+        isLocation && periodeLocation.debut
+          ? format(periodeLocation.debut, 'yyyy-MM-dd')
+          : null,
+      fin: isLocation && periodeLocation.fin ? format(periodeLocation.fin, 'yyyy-MM-dd') : null,
+      jours: isLocation ? dureeEnJours(periodeLocation) : null,
+      description: [
+        description,
+        isLocation
+          ? `Location de ${moisLocation} mois. Loyer mensuel unitaire ${formatPrixFeuille(loyerUnitaire ?? 0)} € HT.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('<br />'),
+      prix_unitaire_ht: isLocation
+        ? euros((loyerUnitaire ?? 0) * (moisLocation ?? 1))
+        : euros(prixUnitaire),
+      panneaux: panelsEnabled,
+      panneaux_quantite: panelsEnabled ? panelsQuantity : 0,
+      panneaux_unitaire_ht: panelsEnabled ? euros(panelUnitPrice) : 0,
+      panneau_format: product.panel_format || '',
+      installation_ht: euros(installFee),
+      livraison_ht: euros(shippingUnitaireHT),
+      conformite: lestsQuantite > 0,
+      lests_quantite: lestsQuantite,
+      assurance_ht: assuranceHT,
+      valeur_marchande_ht: euros(valeurMarchandeHT),
+      adresse: {
+        company: adresse.company ?? '',
+        street: adresse.street,
+        street2: adresse.street2,
+        postalCode: adresse.postalCode,
+        city: adresse.city,
+        country: adresse.country,
+        specialInstructions: adresse.specialInstructions,
+      },
+    }
+  }
+
+  const envoyerDevis = (demande: TotemDevisDemande) => {
+    if (envoiRef.current) return
+    envoiRef.current = true
+    setEnvoi('en-cours')
+    setErreurDevis(null)
+    const tache = devisEnCours ?? recevoirDevisTotem(demande)
+    devisEnCours = tache
+    tache
+      .then((resultat) => {
+        sessionStorage.removeItem(DEVIS_EN_ATTENTE)
+        setEmailDevis(resultat.email)
+        setNumeroDevis(resultat.number)
+        setEnvoi('envoye')
       })
-      navigate(CHEMIN_REGLEMENT_TOTEM)
+      .catch((e: unknown) => {
+        envoiRef.current = false
+        setEnvoi('idle')
+        setErreurDevis(
+          e instanceof Error && e.message
+            ? e.message
+            : "L'envoi du devis a échoué. Réessayez dans un instant.",
+        )
+      })
+      .finally(() => {
+        if (devisEnCours === tache) devisEnCours = null
+      })
+  }
+
+  useEffect(() => {
+    if (!isLoggedIn) return
+    const brut = sessionStorage.getItem(DEVIS_EN_ATTENTE)
+    if (!brut && !devisEnCours) return
+    if (brut) {
+      let stocke: BrouillonDevis
+      try {
+        stocke = JSON.parse(brut) as BrouillonDevis
+      } catch {
+        sessionStorage.removeItem(DEVIS_EN_ATTENTE)
+        return
+      }
+      if (stocke.expire < Date.now() || stocke.retour !== window.location.pathname) return
+      sessionStorage.removeItem(DEVIS_EN_ATTENTE)
+      const { expire: _expire, retour: _retour, ...demande } = stocke
+      envoyerDevis(demande)
+    }
+  }, [isLoggedIn])
+
+  const recevoirDevis = () => {
+    if (envoi !== 'idle') return
+    const demande = brouillonDevis()
+    if (!demande) return
+    if (!isLoggedIn) {
+      const stocke: BrouillonDevis = {
+        ...demande,
+        retour: window.location.pathname,
+        expire: Date.now() + 15 * 60 * 1000,
+      }
+      sessionStorage.setItem(DEVIS_EN_ATTENTE, JSON.stringify(stocke))
+      openAuth('buyer', { mode: 'signup' })
       return
     }
-    handleAddToCart(retenue)
-    setQuantity(1)
+    envoyerDevis(demande)
   }
 
   return (
@@ -549,6 +614,75 @@ export function TotemProductDetailPage() {
                     documentKey={product.fiche_document_key || product.product_name}
                     className="mt-6"
                   />
+
+                  <Card className="mt-6 border border-gray-300 bg-gray-50">
+                    <CardContent className="p-4">
+                      <p className="text-black font-bold mb-3">Mise en conformité sécurité</p>
+                      {conformiteRetenue ? (
+                        <div className="w-full flex items-center justify-center gap-2 rounded-md border border-green-400 bg-green-50 text-green-800 text-sm py-2">
+                          <ShieldCheck className="w-4 h-4" />
+                          Conformité vent validée
+                        </div>
+                      ) : (
+                        <Button
+                          onClick={ouvrirConformite}
+                          variant="outline"
+                          className="w-full border border-orange-400 text-orange-700 hover:bg-orange-50 text-sm"
+                          size="sm"
+                        >
+                          <ShieldCheck className="w-4 h-4 mr-2" />
+                          Vérifier la conformité vent
+                        </Button>
+                      )}
+                      {conformiteRetenue ? (
+                        <button
+                          type="button"
+                          onClick={ouvrirConformite}
+                          className="mt-2 text-xs text-gray-600 underline"
+                        >
+                          Refaire la vérification
+                        </button>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+
+                  <Card className="mt-4 border border-gray-300 bg-white">
+                    <CardContent className="p-4 space-y-1 text-sm text-black">
+                      <p className="font-bold">{nomLest}</p>
+                      <div className="flex justify-between gap-4">
+                        <span>Lests</span>
+                        <span className="font-bold">{lestsQuantite}</span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span>Prix unitaire</span>
+                        <span className="font-bold">
+                          {prixLestHT != null ? `${formatPrixFeuille(prixLestHT)} € HT` : '—'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span>Prix total</span>
+                        <span className="font-bold">{formatPrixFeuille(lestsHT)} € HT</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {isLocation ? (
+                    <Card className="mt-4 border border-gray-300 bg-gray-50">
+                      <CardContent className="p-4">
+                        <p className="text-black font-bold">Assurance détérioration</p>
+                        <p className="text-xs text-gray-600 mt-1">
+                          Obligatoire. 0,12 % de la valeur d&apos;achat des totems loués
+                          {valeurMarchandeHT > 0
+                            ? ` (${formatPrixFeuille(valeurMarchandeHT)} € HT)`
+                            : ''}
+                          .
+                        </p>
+                        <p className="text-sm font-bold text-black mt-2">
+                          {formatPrixFeuille(assuranceHT)} € HT
+                        </p>
+                      </CardContent>
+                    </Card>
+                  ) : null}
                 </div>
 
                 {/* Droite — configuration / panier */}
@@ -571,20 +705,56 @@ export function TotemProductDetailPage() {
                       onBlur={() => setQuantityInput(String(quantity))}
                       className="border border-gray-300 text-black"
                     />
-                    <div
-                      className={`mt-2 text-xs p-2 rounded border-2 ${
-                        discountBanner.applied
-                          ? 'bg-green-50 border-green-500 text-green-900'
-                          : 'bg-blue-50 border-blue-200 text-black'
-                      }`}
-                    >
-                      <Info className="w-3 h-3 inline mr-1" />
-                      {discountBanner.applied ? (
-                        <strong>{discountBanner.message}</strong>
-                      ) : (
-                        <>{discountBanner.message}</>
-                      )}
-                    </div>
+                    {isLocation ? (
+                      <div className="mt-2 text-xs p-2 rounded border-2 border-blue-200 bg-blue-50 text-black">
+                        <Info className="w-3 h-3 inline mr-1" />
+                        {moisLocation && periodeLocation.debut && periodeLocation.fin ? (
+                          <>
+                            Du {format(periodeLocation.debut, 'd MMMM yyyy', { locale: fr })} au{' '}
+                            {format(periodeLocation.fin, 'd MMMM yyyy', { locale: fr })} · {moisLocation} mois
+                            {moisLocation > 13 ? ' (tarif 13 mois et plus)' : ''}
+                          </>
+                        ) : (
+                          <>Choisissez la date de livraison et la date d&apos;enlèvement à l&apos;étape services.</>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        className={`mt-2 text-xs p-2 rounded border-2 ${
+                          discountBanner.applied
+                            ? 'bg-green-50 border-green-500 text-green-900'
+                            : 'bg-blue-50 border-blue-200 text-black'
+                        }`}
+                      >
+                        <Info className="w-3 h-3 inline mr-1" />
+                        {discountBanner.applied ? (
+                          <strong>{discountBanner.message}</strong>
+                        ) : (
+                          <>{discountBanner.message}</>
+                        )}
+                      </div>
+                    )}
+                    {isLocation && loyerUnitaire != null && moisLocation ? (
+                      <p className="mt-3 text-sm font-bold text-black">
+                        {formatPrixFeuille(loyerUnitaire)} € HT / mois / totem
+                        <span className="block font-medium">
+                          {formatPrixFeuille(loyerUnitaire * quantity)} € HT / mois pour {quantity} totem
+                          {quantity > 1 ? 's' : ''}
+                        </span>
+                        <span className="block mt-1 text-base">
+                          {formatPrixFeuille(totemsDevisHT)} € HT pour {moisLocation} mois et{' '}
+                          {quantity} {quantity > 1 ? 'totems' : 'totem'}
+                        </span>
+                      </p>
+                    ) : null}
+                    {tarifAchat ? (
+                      <p className="mt-3 text-sm font-bold text-black">
+                        {formatPrixFeuille(prixUnitaire)} € HT / totem
+                        {discountPctLabel ? (
+                          <span className="ml-2 font-medium text-green-800">{discountPctLabel}</span>
+                        ) : null}
+                      </p>
+                    ) : null}
                   </div>
 
                   <Card className="border border-gray-300 bg-gray-50">
@@ -674,9 +844,7 @@ export function TotemProductDetailPage() {
                           Remplissage camion — totems
                         </h4>
                         <p className="text-[11px] text-gray-600 mb-3">
-                          {cartTotemQty > 0
-                            ? `Mutualisé avec le panier : ${cartTotemQty} totem(s) déjà présents + ${quantity} en sélection = ${totalQuantity}.`
-                            : `${totalQuantity} totem(s) · max ${TOTEM_TRUCK_CAPACITY} / camion.`}
+                          {quantity} {quantity > 1 ? 'totems' : 'totem'} · max {TOTEM_TRUCK_CAPACITY} / camion.
                         </p>
                         <div className="space-y-2">
                           {totemShipping.truckFills.map((pct, i) => {
@@ -727,162 +895,30 @@ export function TotemProductDetailPage() {
                             . Ajoutez des totems pour optimiser le transport.
                           </p>
                         ) : null}
-                        {transportOn && !deliveryInfoValidated ? (
+                        {transportOn && !adressePrete ? (
                           <p className="text-[11px] text-amber-700 mt-2">
-                            Validez le code postal avant d&apos;estimer.
+                            Renseignez le code postal et la ville pour calculer la livraison.
                           </p>
                         ) : null}
                       </CardContent>
                     </Card>
                   ) : null}
 
-                  {transportOn ? (
-                  <Card className="border border-gray-300 bg-gray-50">
-                    <CardContent className="p-4">
-                      <div className="space-y-3">
-                        <Label className="text-black font-bold block">Comment les obtenir</Label>
-                        <div>
-                          <div className="flex items-start space-x-2">
-                            <div className="flex-1">
-                              <div className="font-bold text-black">Livraison</div>
-                              {deliveryInfoValidated ? (
-                                <div className="text-sm mt-1 text-black">
-                                  {[deliveryPostalCode, deliveryCity].filter(Boolean).join(' ')}, {deliveryCountry}
-                                </div>
-                              ) : null}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault()
-                                setDeliveryFormOpen(!deliveryFormOpen)
-                              }}
-                              className="text-black hover:text-gray-700 transition-colors"
-                            >
-                              <ChevronRight
-                                className={`w-5 h-5 transition-transform ${
-                                  deliveryFormOpen ? 'rotate-90' : ''
-                                }`}
-                              />
-                            </button>
-                          </div>
-
-                          {deliveryFormOpen ? (
-                            <div className="mt-3 space-y-3">
-                              <div>
-                                <Label className="text-black text-sm mb-1 block">
-                                  Code postal <span className="text-red-500">*</span>
-                                </Label>
-                                <Input
-                                  type="text"
-                                  value={deliveryPostalCode}
-                                  onChange={(e) => {
-                                    setDeliveryPostalCode(e.target.value)
-                                    setDeliveryCity('')
-                                    setPostalCodeError(false)
-                                  }}
-                                  placeholder={POSTAL_RULES[deliveryCountry]?.example ?? ''}
-                                  className={`border text-black ${
-                                    postalCodeError ? 'border-red-500' : 'border-gray-300'
-                                  }`}
-                                />
-                                {postalCodeError ? (
-                                  <p className="text-red-600 text-xs mt-1">
-                                    Veuillez saisir un code postal valide (par ex. :{' '}
-                                    {POSTAL_RULES[deliveryCountry]?.example ?? ''}).
-                                  </p>
-                                ) : null}
-                              </div>
-                              {postalInFrance && /^\d{5}$/.test(deliveryPostalCode.trim()) ? (
-                                <div>
-                                  <Label className="text-black text-sm mb-1 block">
-                                    Ville <span className="text-red-500">*</span>
-                                  </Label>
-                                  <Select value={deliveryCity || undefined} onValueChange={setDeliveryCity}>
-                                    <SelectTrigger className="border border-gray-300 bg-white">
-                                      <SelectValue
-                                        placeholder={
-                                          postalCitiesLoading
-                                            ? 'Recherche des communes…'
-                                            : 'Choisissez la ville'
-                                        }
-                                      />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {postalCities.map((city) => (
-                                        <SelectItem key={city} value={city}>
-                                          {city}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                              ) : null}
-                              <div>
-                                <Label className="text-black text-sm mb-1 block">Pays</Label>
-                                <Select
-                                  value={deliveryCountry}
-                                  onValueChange={(value) => {
-                                    setDeliveryCountry(value)
-                                    setPostalCodeError(false)
-                                  }}
-                                >
-                                  <SelectTrigger className="border border-gray-300 bg-white">
-                                    <SelectValue placeholder="Sélectionnez un pays" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="France">France</SelectItem>
-                                    <SelectItem value="Belgique">Belgique</SelectItem>
-                                    <SelectItem value="Luxembourg">Luxembourg</SelectItem>
-                                    <SelectItem value="Allemagne">Allemagne</SelectItem>
-                                    <SelectItem value="Suisse">Suisse</SelectItem>
-                                    <SelectItem value="Italie">Italie</SelectItem>
-                                    <SelectItem value="Monaco">Monaco</SelectItem>
-                                    <SelectItem value="Andorre">Andorre</SelectItem>
-                                    <SelectItem value="Espagne">Espagne</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <p className="text-xs text-gray-600 italic">
-                                L'adresse complète sera renseignée lors de la commande
-                              </p>
-                              <Button
-                                type="button"
-                                onClick={() => {
-                                  if (
-                                    !validatePostalCode(deliveryPostalCode, deliveryCountry) ||
-                                    (postalInFrance && !deliveryCity)
-                                  ) {
-                                    setPostalCodeError(true)
-                                    return
-                                  }
-                                  setPostalCodeError(false)
-                                  setDeliveryInfoValidated(true)
-                                  setDeliveryFormOpen(false)
-                                  localStorage.setItem(
-                                    'deliveryInfo',
-                                    JSON.stringify({
-                                      postalCode: deliveryPostalCode,
-                                      city: deliveryCity,
-                                      country: deliveryCountry,
-                                    }),
-                                  )
-                                }}
-                                disabled={
-                                  !deliveryPostalCode ||
-                                  !deliveryCountry ||
-                                  (postalInFrance && !deliveryCity)
-                                }
-                                className="w-full bg-black hover:bg-gray-800 text-white"
-                              >
-                                Valider
-                              </Button>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                  <DeliveryAddressForm address={adresse} onChange={changerAdresse} />
+                  {transportOn && adressePrete ? (
+                    <p className="text-sm text-black">
+                      {isLocation ? (
+                        <>
+                          Livraison : <strong>{formatPrixFeuille(shippingUnitaireHT)} € HT</strong>
+                          {' · '}
+                          Reprise : <strong>{formatPrixFeuille(shippingUnitaireHT)} € HT</strong>
+                        </>
+                      ) : (
+                        <>
+                          Frais de livraison : <strong>{formatPrixFeuille(shippingHT)} € HT</strong>
+                        </>
+                      )}
+                    </p>
                   ) : null}
 
                   <Card className="border border-gray-300 bg-gray-50">
@@ -925,20 +961,86 @@ export function TotemProductDetailPage() {
                     </CardContent>
                   </Card>
 
-                  {transportOn && !deliveryInfoValidated ? (
+                  <Card className="border border-black">
+                    <CardContent className="p-4 space-y-1 text-sm text-black">
+                      <div className="flex justify-between gap-4">
+                        <span>{isLocation ? 'Location' : 'Totems'}</span>
+                        <span className="font-bold">{formatPrixFeuille(totemsDevisHT)} € HT</span>
+                      </div>
+                      {panelsEnabled ? (
+                        <div className="flex justify-between gap-4">
+                          <span>Panneaux</span>
+                          <span className="font-bold">{formatPrixFeuille(draftPanelsHT)} € HT</span>
+                        </div>
+                      ) : null}
+                      {installFee > 0 ? (
+                        <div className="flex justify-between gap-4">
+                          <span>Installation</span>
+                          <span className="font-bold">{formatPrixFeuille(installFee)} € HT</span>
+                        </div>
+                      ) : null}
+                      {transportOn ? (
+                        <div className="flex justify-between gap-4">
+                          <span>{isLocation ? 'Livraison et reprise' : 'Livraison'}</span>
+                          <span className="font-bold">
+                            {adressePrete ? `${formatPrixFeuille(shippingHT)} € HT` : '—'}
+                          </span>
+                        </div>
+                      ) : null}
+                      {lestsHT > 0 ? (
+                        <div className="flex justify-between gap-4">
+                          <span>Mise en conformité</span>
+                          <span className="font-bold">{formatPrixFeuille(lestsHT)} € HT</span>
+                        </div>
+                      ) : null}
+                      {isLocation ? (
+                        <div className="flex justify-between gap-4">
+                          <span>Assurance détérioration</span>
+                          <span className="font-bold">{formatPrixFeuille(assuranceHT)} € HT</span>
+                        </div>
+                      ) : null}
+                      <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 text-base">
+                        <span className="font-bold">Total</span>
+                        <span className="font-bold">{formatPrixFeuille(totalDevisHT)} € HT</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {!adresseComplete ? (
                     <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-center">
-                      Veuillez renseigner votre code postal et votre pays dans la section{' '}
-                      <strong>Comment les obtenir</strong> avant d&apos;estimer.
+                      Renseignez l&apos;adresse de livraison complète pour recevoir le devis.
+                    </p>
+                  ) : null}
+                  {isLocation && loyerUnitaire == null ? (
+                    <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-center">
+                      Choisissez une période de location à partir d&apos;aujourd&apos;hui, avec un enlèvement le même jour ou après la livraison.
+                    </p>
+                  ) : null}
+                  {erreurDevis ? (
+                    <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+                      {erreurDevis}
+                    </p>
+                  ) : null}
+                  {envoi === 'envoye' && emailDevis ? (
+                    <p className="text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
+                      Devis {numeroDevis ? `${numeroDevis} ` : ''}envoyé à {emailDevis}. Le lien de paiement
+                      est dans l&apos;email.
                     </p>
                   ) : null}
 
                   <Button
-                    onClick={handleEstimate}
-                    disabled={(transportOn && !deliveryInfoValidated) || estimateLoading}
+                    onClick={recevoirDevis}
+                    disabled={
+                      !adresseComplete ||
+                      envoi !== 'idle' ||
+                      (isLocation && (loyerUnitaire == null || !periodeCoherente(periodeLocation))) ||
+                      (lestsQuantite > 0 && prixLestHT == null)
+                    }
                     className="w-full bg-black hover:bg-gray-800 text-white py-6 text-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    Estimer ma commande
-                    <ArrowRight className="w-5 h-5 ml-2" />
+                    {envoi === 'en-cours' ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : null}
+                    {envoi === 'envoye' ? 'Devis envoyé' : 'Recevoir mon devis'}
+                    {envoi === 'idle' ? <ArrowRight className="w-5 h-5 ml-2" /> : null}
                   </Button>
                 </div>
               </div>
@@ -946,15 +1048,6 @@ export function TotemProductDetailPage() {
           </div>
         )}
       </div>
-      <EstimateOfferPopup
-        open={estimateOpen}
-        loading={estimateLoading}
-        error={estimateError}
-        result={estimateResult}
-        showDelivery={transportOn}
-        onClose={() => setEstimateOpen(false)}
-        onPick={handlePickOffer}
-      />
     </div>
   )
 }

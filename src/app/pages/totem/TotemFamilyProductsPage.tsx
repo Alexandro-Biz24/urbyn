@@ -16,11 +16,13 @@ import { useCart } from '../../context/CartContext'
 import {
   fetchTotemFamilyProducts,
   formatPriceEur,
+  formatPrixFeuille,
   type TotemOffer,
   type TotemProduct,
 } from '../../api/totem'
-import { totemCatalogEntryPrice } from '../../lib/totemDiscount'
+import { loyerSelonDuree, totemCatalogEntryPrice } from '../../lib/totemDiscount'
 import { loyerMensuelTotem } from '../../lib/totemLoyer'
+import { lirePeriodeLocation, moisDeLocation } from '../../lib/periodeLocation'
 
 function productImage(name: string): string {
   const n = name.toLowerCase()
@@ -53,6 +55,7 @@ export function TotemFamilyProductsPage() {
   const [products, setProducts] = useState<TotemProduct[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const moisLocation = offerLabel === 'Location' ? moisDeLocation(lirePeriodeLocation('totem')) : null
   const [compareMode, setCompareMode] = useState(false)
   const [selectedForCompare, setSelectedForCompare] = useState<number[]>([])
 
@@ -135,6 +138,9 @@ export function TotemFamilyProductsPage() {
         <h1 className="text-4xl font-bold mb-2 text-black">Choisissez votre format</h1>
         <p className="text-black mb-4">
           Sélectionnez le format de Totem {familyName.replace(/^totem\s+/i, '')}
+          {offerLabel === 'Location' && moisLocation
+            ? ` — loyer mensuel pour ${moisLocation} mois${moisLocation > 13 ? ' (tarif 13 mois et plus)' : ''}`
+            : ''}
         </p>
 
         <div className="mb-8 flex gap-4 items-center flex-wrap">
@@ -201,10 +207,16 @@ export function TotemFamilyProductsPage() {
                       />
                       <div className="absolute top-4 right-4 bg-white px-3 py-1 rounded-2xl border-2 border-black text-right">
                         <span className="font-bold text-sm text-black">
-                          À partir de {formatPriceEur(totemCatalogEntryPrice(product.price))}€ HT
-                          {offerLabel === 'Acquisition' && loyerMensuelTotem(familyName, product.dimensions_label) !== null && (
-                            <span className="block whitespace-nowrap">ou {formatPriceEur(loyerMensuelTotem(familyName, product.dimensions_label)!)}€ HT/mois</span>
-                          )}
+                          {offerLabel === 'Location'
+                            ? `${formatPrixFeuille(loyerSelonDuree(product.loyers, moisLocation) ?? product.price_appel ?? product.price)}€ HT / mois`
+                            : (
+                              <>
+                                À partir de {product.price_appel != null ? formatPrixFeuille(product.price_appel) : formatPriceEur(totemCatalogEntryPrice(product.price))}€ HT
+                                {loyerMensuelTotem(familyName, product.dimensions_label) !== null && (
+                                  <span className="block whitespace-nowrap">ou {formatPriceEur(loyerMensuelTotem(familyName, product.dimensions_label)!)}€ HT/mois</span>
+                                )}
+                              </>
+                            )}
                         </span>
                       </div>
                       {isConfigured && !compareMode ? (

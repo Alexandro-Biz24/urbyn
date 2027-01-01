@@ -79,11 +79,12 @@ export function PeriodeLocationPicker({
   // Un clic sur une période déjà complète en commence une nouvelle ; sinon le
   // clic fixe la date d'enlèvement (ou ramène le début si la date est antérieure).
   const choisirJour = (jourClique: Date) => {
+    if (isBefore(jourClique, startOfToday())) return;
     const { debut, fin } = periode;
     if (!debut || fin) {
       onChange({ ...periode, debut: jourClique, fin: undefined });
     } else if (isBefore(jourClique, debut)) {
-      onChange({ ...periode, debut: jourClique });
+      onChange({ ...periode, debut: jourClique, fin: undefined });
     } else {
       onChange({ ...periode, fin: jourClique });
     }
@@ -111,7 +112,8 @@ export function PeriodeLocationPicker({
             showOutsideDays={false}
             selected={selection}
             onDayClick={choisirJour}
-            defaultMonth={periode.debut}
+            defaultMonth={periode.debut ?? startOfToday()}
+            fromMonth={startOfToday()}
             disabled={{ before: startOfToday() }}
             className="rounded-lg border border-slate-200 p-2"
             classNames={{
@@ -194,7 +196,7 @@ export function PeriodeLocationPicker({
 
       {manquante && (
         <p role="alert" className="text-sm text-red-700 mt-4">
-          Choisissez la date de livraison et la date d&apos;enlèvement pour continuer.
+          Choisissez une livraison à partir d&apos;aujourd&apos;hui et un enlèvement le même jour ou après.
         </p>
       )}
     </div>

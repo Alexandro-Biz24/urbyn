@@ -67,6 +67,8 @@ export function estimateProduct(body: {
   quantity: number
   cart: PricingLine[]
   context: PricingContext
+  grille?: string
+  duree_mois?: number
 }) {
   return apiFetch<EstimateResult>('/api/v1/pricing/estimate', {
     method: 'POST',

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fetchDevisEchafaudage, type DescriptionChiffrage, type DevisEchafaudage } from '../api/echafaudage'
+import { ApiError } from '../api/client'
 import { lireOptionsChiffrage, lireSelection, type OptionsChiffrage, type SelectionEchafaudage } from './echafaudage'
 import { implantationChiffrable, lireImplantation, toilesPourChiffrage } from './echafaudageModele'
 import { piedsPourDemande } from './echafaudagePieds'
@@ -62,9 +63,13 @@ export function useDevisEchafaudage({ sansPriseEnCharge = false } = {}) {
         setErreur(null)
         setCalcul(false)
       })
-      .catch(() => {
+      .catch((erreur: unknown) => {
         if (annule) return
-        setErreur("Le calcul n'a pas pu être effectué. Réessayez dans un instant.")
+        setErreur(
+          erreur instanceof ApiError && erreur.message
+            ? erreur.message
+            : "Le calcul n'a pas pu être effectué. Réessayez dans un instant.",
+        )
         setCalcul(false)
       })
     return () => {

@@ -29,7 +29,7 @@ import {
 } from '../lib/totemShipping';
 import { useLivraisonTotems } from '../lib/useLivraisonTotems';
 import {
-  totemVolumeDiscountAmount,
+  remiseTotemsCommande,
   totemVolumeDiscountPercentLabel,
 } from '../lib/totemDiscount';
 import type { AuthMode } from '../types/auth';
@@ -388,7 +388,7 @@ export function ChiffrageFinalPage() {
   const totemItems = itemsByType['totem'] ?? [];
   const totemSubtotal = totemItems.reduce((s, i) => s + i.price * i.quantity, 0);
   const totalTotemQty = totemQty;
-  const totemDiscount = totemVolumeDiscountAmount(totemSubtotal, totalTotemQty);
+  const totemDiscount = remiseTotemsCommande(totemItems, totalTotemQty);
   const totemDiscountPct = totemVolumeDiscountPercentLabel(totalTotemQty);
 
   const massifProductsHT = massifItems.reduce((s, i) => s + i.price * i.quantity, 0);

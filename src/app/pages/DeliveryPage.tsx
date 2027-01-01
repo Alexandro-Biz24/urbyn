@@ -25,7 +25,7 @@ import {
 } from '../lib/totemShipping';
 import { useLivraisonTotems } from '../lib/useLivraisonTotems';
 import {
-  totemVolumeDiscountAmount,
+  remiseTotemsCommande,
   totemVolumeDiscountPercentLabel,
 } from '../lib/totemDiscount';
 import { quoteCart, type CartOrigin } from '../api/pricing';
@@ -265,7 +265,7 @@ export function DeliveryPage() {
     .filter((i) => i.details?.itemType === 'totem')
     .reduce((s, i) => s + i.price * i.quantity, 0);
   const totalTotemQty = totemQty;
-  const totemDiscount = totemVolumeDiscountAmount(totemSubtotal, totalTotemQty);
+  const totemDiscount = remiseTotemsCommande(items, totalTotemQty);
   const totemDiscountPct = totemVolumeDiscountPercentLabel(totalTotemQty);
   const productsHT = getTotalPrice() - totemDiscount;
   const shipping = shippingCost;

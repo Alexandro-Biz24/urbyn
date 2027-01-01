@@ -6,7 +6,7 @@ import { Card, CardContent } from '../components/ui/card';
 import { CheckCircle } from 'lucide-react';
 import { StripeCheckout } from '../components/StripeCheckout';
 import { useCart } from '../context/CartContext';
-import { totemVolumeDiscountAmount } from '../lib/totemDiscount';
+import { remiseTotemsCommande } from '../lib/totemDiscount';
 
 export function PaymentPage() {
   const navigate = useNavigate();
@@ -38,7 +38,7 @@ export function PaymentPage() {
   const totalTotemQty = items
     .filter(i => i.details?.itemType === 'totem')
     .reduce((s, i) => s + i.quantity, 0);
-  const totemDiscount = totemVolumeDiscountAmount(totemSubtotal, totalTotemQty);
+  const totemDiscount = remiseTotemsCommande(items, totalTotemQty);
   const productsHT = getTotalPrice() - totemDiscount;
   const shippingCost = Number(localStorage.getItem('shippingCost') || '0');
   const totalHT = productsHT + shippingCost;
