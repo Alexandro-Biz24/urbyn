@@ -198,17 +198,19 @@ export function EchafaudageOptionsPage() {
                     </Button>
                   </div>
 
-                  <dl className="mt-5 grid gap-4 sm:grid-cols-3 border-t border-slate-200 pt-4" aria-live="polite">
-                    <Montant
-                      titre="Dispositif"
-                      valeur={fourchetteEuros(
-                        solution.dispositif.fourchette_basse,
-                        solution.dispositif.fourchette_haute,
-                      )}
-                    />
-                    <Montant titre="Accompagnement" valeur={`${euros(solution.estimation.accompagnement)} HT`} />
-                    <Montant titre="Budget estimé" valeur={fourchetteEuros(solution.estimation.bas, solution.estimation.haut)} />
-                  </dl>
+                  {!options.priseEnChargeGlobale && !solution.total.ferme && (
+                    <dl className="mt-5 grid gap-4 sm:grid-cols-3 border-t border-slate-200 pt-4" aria-live="polite">
+                      <Montant
+                        titre="Dispositif"
+                        valeur={fourchetteEuros(
+                          solution.dispositif.fourchette_basse,
+                          solution.dispositif.fourchette_haute,
+                        )}
+                      />
+                      <Montant titre="Accompagnement" valeur={`${euros(solution.estimation.accompagnement)} HT`} />
+                      <Montant titre="Budget estimé" valeur={fourchetteEuros(solution.estimation.bas, solution.estimation.haut)} />
+                    </dl>
+                  )}
 
                   {solution.accompagnement.a_chiffrer.length > 0 && (
                     <p className="mt-4 text-xs text-gray-600">
@@ -228,7 +230,7 @@ export function EchafaudageOptionsPage() {
                     onChange={(priseEnChargeGlobale) => choisirOptions({ ...options, priseEnChargeGlobale })}
                   />
                   <div aria-live="polite">
-                    {solution.total.ferme && (
+                    {options.priseEnChargeGlobale && solution.total.ferme && (
                       <div className="rounded-xl bg-black p-5 text-white">
                         <p className="text-sm font-bold">Engagement ferme</p>
                         <p className="text-2xl font-bold mt-1">{euros(solution.total.haut)} HT</p>

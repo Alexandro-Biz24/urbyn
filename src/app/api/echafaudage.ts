@@ -1,5 +1,6 @@
 import type { PiedsDemande } from '../lib/echafaudagePieds'
 import { getApiBase, resolveApiBase } from './apiBase'
+import { loadSession } from './auth'
 import { ApiError, apiFetch } from './client'
 import type { PoseId, ToileId } from '../lib/echafaudage'
 import type { PatioChantier, PatioContact } from './ombrage'
@@ -98,6 +99,35 @@ export interface DevisEchafaudage {
 
 export function fetchDevisEchafaudage(description: DescriptionChiffrage): Promise<DevisEchafaudage> {
   return apiFetch('/api/v1/echafaudage/devis', { method: 'POST', body: JSON.stringify(description) })
+}
+
+export interface OffreEchafaudageDemande extends DescriptionChiffrage {
+  solution: PoseId
+  description: string
+  titre?: string
+  adresse: {
+    street: string
+    street2: string
+    postalCode: string
+    city: string
+    country: string
+    specialInstructions: string
+  }
+}
+
+/** Crée le devis Sellsy et l'envoie à l'email du compte connecté. */
+export function recevoirOffreEchafaudage(
+  demande: OffreEchafaudageDemande,
+): Promise<{ email: string; number: string; dossier: string }> {
+  const session = loadSession()
+  if (!session) throw new Error('Non connecté')
+  return apiFetch('/api/v1/echafaudage/offre', {
+    method: 'POST',
+    body: JSON.stringify({
+      session: { user_id: session.user_id, email: session.email },
+      ...demande,
+    }),
+  })
 }
 
 export interface FichierDemande {

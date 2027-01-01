@@ -1,32 +1,120 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import { SEOMeta } from '../../components/SEOMeta';
 import { ProgressSteps } from '../../components/ProgressSteps';
 import { Button } from '../../components/ui/button';
 import { CHANTIER_VIDE, CONTACT_VIDE, ChampsCoordonnees, Obligatoire } from '../../components/ChampsCoordonnees';
-import { submitDemandeEchafaudage } from '../../api/echafaudage';
+import { recevoirOffreEchafaudage, type OffreEchafaudageDemande } from '../../api/echafaudage';
+import { fetchAccountProfile } from '../../api/orders';
 import { ApiError } from '../../api/client';
 import type { PatioChantier, PatioContact } from '../../api/ombrage';
+import { useAuth } from '../../context/AuthContext';
 import { POSES, TOILES } from '../../lib/echafaudage';
-import { fichiersAEnvoyer, useDepotEchafaudage, viderDepot } from '../../lib/echafaudageDepot';
+import { useDepotEchafaudage } from '../../lib/echafaudageDepot';
 import { metresCarres } from '../../lib/echafaudageModele';
 import { useDevisEchafaudage } from '../../lib/useDevisEchafaudage';
 import { resumeHabillage } from '../../lib/echafaudagePieds';
+
+const OFFRE_EN_ATTENTE = 'pendingEchafaudageDevis';
 
 // Dernière étape du parcours échafaudage : les coordonnées du client et
 // l'adresse du chantier, pour établir le devis officiel.
 
 export function EchafaudageCoordonneesPage() {
   const navigate = useNavigate();
+  const { isLoggedIn, session, openAuth } = useAuth();
   const { retour, selection, options, description, pieds, devis, erreur } = useDevisEchafaudage();
-  const { descriptionGraphique, descriptionProjet } = useDepotEchafaudage();
+  const { descriptionProjet } = useDepotEchafaudage();
 
   const [contact, setContact] = useState<PatioContact>(CONTACT_VIDE);
   const [chantier, setChantier] = useState<PatioChantier>(CHANTIER_VIDE);
   const [envoi, setEnvoi] = useState<'idle' | 'en-cours' | 'envoye'>('idle');
   const [erreurEnvoi, setErreurEnvoi] = useState<string | null>(null);
-  const [nbFichiers, setNbFichiers] = useState(0);
+  const [dossier, setDossier] = useState('');
+
+  const envoyerOffre = async (demande: OffreEchafaudageDemande) => {
+    setEnvoi('en-cours');
+    setErreurEnvoi(null);
+    try {
+      const resultat = await recevoirOffreEchafaudage(demande);
+      setDossier(resultat.dossier || resultat.number);
+      setEnvoi('envoye');
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setEnvoi('idle');
+      setErreurEnvoi(
+        e instanceof ApiError && e.message
+          ? e.message
+          : "L'envoi du devis a échoué. Réessayez, ou écrivez-nous à info@urbanize.site.",
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (!isLoggedIn || !session) return;
+    const paysParCode: Record<string, string> = {
+      FR: 'France',
+      BE: 'Belgique',
+      LU: 'Luxembourg',
+      DE: 'Allemagne',
+      CH: 'Suisse',
+      IT: 'Italie',
+      MC: 'Monaco',
+      AD: 'Andorre',
+      ES: 'Espagne',
+    };
+    setContact((actuel) => ({
+      ...actuel,
+      prenom: actuel.prenom || session.first_name || '',
+      nom: actuel.nom || session.last_name || '',
+      email: actuel.email || session.email || '',
+      telephone: actuel.telephone || session.mobile_phone || session.fixe_phone || '',
+    }));
+    let annule = false;
+    fetchAccountProfile()
+      .then((profil) => {
+        if (annule) return;
+        setContact((actuel) => ({
+          ...actuel,
+          prenom: actuel.prenom || profil.first_name || '',
+          nom: actuel.nom || profil.last_name || '',
+          email: actuel.email || profil.email || '',
+          telephone: actuel.telephone || profil.mobile_phone || profil.fixe_phone || '',
+          societe: actuel.societe || profil.company_name || '',
+        }));
+        const adresse = profil.addresses.find((item) => item.is_primary) || profil.addresses[0];
+        if (!adresse) return;
+        setChantier((actuel) => ({
+          adresse: actuel.adresse || adresse.street || '',
+          complement: actuel.complement,
+          code_postal: actuel.code_postal || adresse.zip_code || '',
+          ville: actuel.ville || adresse.city || '',
+          pays: actuel.adresse ? actuel.pays : paysParCode[(adresse.country_code || '').toUpperCase()] || actuel.pays,
+        }));
+      })
+      .catch(() => {
+        /* le compte reste utilisable même si le profil ne se charge pas */
+      });
+    return () => {
+      annule = true;
+    };
+  }, [isLoggedIn, session]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const brut = sessionStorage.getItem(OFFRE_EN_ATTENTE);
+    if (!brut) return;
+    sessionStorage.removeItem(OFFRE_EN_ATTENTE);
+    try {
+      const stocke = JSON.parse(brut) as OffreEchafaudageDemande & { expire: number };
+      if (stocke.expire < Date.now()) return;
+      const { expire: _expire, ...demande } = stocke;
+      void envoyerOffre(demande);
+    } catch {
+      /* brouillon illisible */
+    }
+  }, [isLoggedIn]);
 
   if (retour) return <Navigate to={retour} replace />;
   // La solution se retient sur l'estimation, une fois les deux solutions chiffrées lues.
@@ -36,37 +124,51 @@ export function EchafaudageCoordonneesPage() {
   const toile = TOILES.find((t) => t.id === selection.toile)!;
   const solution = devis?.solutions[pose.id];
 
+  const demandeOffre = (): OffreEchafaudageDemande | null => {
+    if (!description || selection.pose === null) return null;
+    const morceaux = [
+      pose.titre,
+      `${toile.titre}${selection.m1 ? ' M1' : ''}`,
+      devis ? `${metresCarres(devis.geometrie.surface_m2)}, ${devis.geometrie.nb_pans} pan${devis.geometrie.nb_pans > 1 ? 's' : ''}` : '',
+      pose.id === 'sans-cadre'
+        ? options.depose
+          ? 'Dépose de la toile comprise'
+          : 'Sans dépose de la toile'
+        : 'Cadre déporté et dépose compris',
+      options.boisage && pose.id === 'sans-cadre' ? 'Lambourdes' : '',
+      selection.demandeEnseigne ? "Demande d'enseigne temporaire" : '',
+      options.graphisme ? 'Graphisme à chiffrer à part' : '',
+      descriptionProjet.trim(),
+    ].filter(Boolean);
+    return {
+      ...description,
+      solution: selection.pose,
+      titre: '',
+      description: morceaux.join('<br />'),
+      adresse: {
+        street: chantier.adresse,
+        street2: chantier.complement,
+        postalCode: chantier.code_postal,
+        city: chantier.ville,
+        country: chantier.pays || 'France',
+        specialInstructions: contact.message,
+      },
+    };
+  };
+
   const envoyer = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!description) return;
-    setEnvoi('en-cours');
-    setErreurEnvoi(null);
-    try {
-      const aEnvoyer = fichiersAEnvoyer(options.graphisme);
-      await submitDemandeEchafaudage(
-        {
-          ...description,
-          pieds,
-          solution: pose.id,
-          contact,
-          chantier,
-          description_graphique: options.graphisme ? descriptionGraphique : '',
-          description_projet: descriptionProjet,
-        },
-        aEnvoyer.map(({ categorie, file }) => ({ categorie, file })),
+    const demande = demandeOffre();
+    if (!demande) return;
+    if (!isLoggedIn) {
+      sessionStorage.setItem(
+        OFFRE_EN_ATTENTE,
+        JSON.stringify({ ...demande, expire: Date.now() + 15 * 60 * 1000 }),
       );
-      setNbFichiers(aEnvoyer.length);
-      viderDepot();
-      setEnvoi('envoye');
-      window.scrollTo({ top: 0 });
-    } catch (e) {
-      setEnvoi('idle');
-      setErreurEnvoi(
-        e instanceof ApiError && e.code === 'fichier_invalide'
-          ? `${e.message} Retirez le fichier concerné à l'étape précédente, ou écrivez-nous à info@urbanize.site.`
-          : "L'envoi de la demande a échoué. Vérifiez les champs et réessayez, ou écrivez-nous à info@urbanize.site.",
-      );
+      openAuth('buyer', { mode: 'signup' });
+      return;
     }
+    await envoyerOffre(demande);
   };
 
   return (
@@ -83,16 +185,11 @@ export function EchafaudageCoordonneesPage() {
                   <Check className="h-5 w-5 text-white" />
                 </span>
                 <div>
-                  <h1 className="text-2xl font-bold text-black">Votre demande de devis officiel est enregistrée</h1>
-                  <p className="text-gray-600 mt-2">Nous préparons votre devis et le dossier de votre projet.</p>
-                  <p className="font-bold text-black mt-2">
-                    Un représentant d'Urbanize vous contactera sous 48 h pour affiner votre demande.
+                  <h1 className="text-2xl font-bold text-black">Votre devis est envoyé</h1>
+                  <p className="text-gray-600 mt-2">
+                    Le devis de l'offre retenue est parti à l'adresse de votre compte.
+                    {dossier ? ` Dossier ${dossier}.` : ''}
                   </p>
-                  {nbFichiers > 0 && (
-                    <p className="text-sm text-gray-600 mt-2">
-                      {nbFichiers} fichier{nbFichiers > 1 ? 's' : ''} transmis avec votre demande.
-                    </p>
-                  )}
                   <p className="text-sm text-gray-600 mt-2">
                     Chantier : {chantier.adresse}
                     {chantier.complement ? `, ${chantier.complement}` : ''}, {chantier.code_postal} {chantier.ville}
@@ -110,12 +207,8 @@ export function EchafaudageCoordonneesPage() {
                 </div>
 
                 <h1 className="text-3xl md:text-4xl font-bold mb-3 text-black">Vos coordonnées et le chantier</h1>
-                <p className="text-lg text-gray-600 mb-3 max-w-[65ch]">
-                  Ces informations nous permettent d'établir votre devis en bonne et due forme, et de constituer le
-                  dossier de votre projet.
-                </p>
-                <p className="text-base font-bold text-black mb-8 max-w-[65ch]">
-                  Votre demande correspond à une demande de devis officiel.
+                <p className="text-lg text-gray-600 mb-8 max-w-[65ch]">
+                  Le devis reprend l'offre que vous avez retenue. Il est envoyé à l'email de votre compte.
                 </p>
 
                 <div className="rounded-lg bg-slate-50 p-5 mb-8 text-sm text-black">
@@ -163,12 +256,9 @@ export function EchafaudageCoordonneesPage() {
                       {erreurEnvoi}
                     </p>
                   )}
-                  <p className="text-sm text-gray-700 max-w-[65ch]">
-                    Un représentant d'Urbanize vous contactera sous 48 h pour affiner votre demande.
-                  </p>
                   <Button type="submit" disabled={envoi === 'en-cours' || !devis} className="bg-black text-white hover:bg-gray-800" size="lg">
                     {envoi === 'en-cours' && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                    Envoyer ma demande de devis officiel
+                    Recevoir mon devis
                   </Button>
                 </form>
               </>

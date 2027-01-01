@@ -13,6 +13,10 @@ import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import { getTotemImage } from '../assets/totemImages';
 import { lookupTotemWindSheet, fetchTotemBallasts } from '../api/totem';
 import { parseSheetBalastsPerUnit } from '../lib/totemBallast';
+import {
+  enregistrerChoixConformite,
+  lireContexteConformite,
+} from '../lib/totemConformite';
 
 // Images pour les catégories de terrain
 const TERRAIN_IMAGES: Record<string, string> = {
@@ -25,7 +29,9 @@ const TERRAIN_IMAGES: Record<string, string> = {
 
 export function TotemCompliancePage() {
   const navigate = useNavigate();
-  const { items, addItem, updateWindCompliance } = useCart();
+  const { items, updateWindCompliance } = useCart();
+  const contexte = lireContexteConformite();
+  const retourTotem = contexte?.retour || null;
   const [deliveryAddress, setDeliveryAddress] = useState<string>('');
   const [postalCode, setPostalCode] = useState<string>('');
   const [city, setCity] = useState<string>('');
@@ -123,7 +129,23 @@ export function TotemCompliancePage() {
     return balastsPerTotem;
   };
 
-  const totemItems = items.filter((i) => i.details?.itemType === 'totem');
+  const totemItems = contexte
+    ? [
+        {
+          id: `produit-${contexte.productId}`,
+          type: 'totem' as const,
+          name: contexte.productName,
+          price: 0,
+          quantity: contexte.quantity,
+          details: {
+            itemType: 'totem',
+            productId: contexte.productId,
+            format: contexte.format,
+            sku: contexte.sku,
+          },
+        },
+      ]
+    : items.filter((i) => i.details?.itemType === 'totem');
 
   const handleShowResults = async () => {
     if (!windZone || !selectedTerrain) return;
@@ -305,11 +327,71 @@ export function TotemCompliancePage() {
               <AlertTriangle className="w-20 h-20 mx-auto mb-6 text-yellow-500" />
               <h2 className="text-3xl font-bold mb-4 text-black">Code postal requis</h2>
               <p className="text-gray-600 mb-8 text-lg">
-                Veuillez d'abord renseigner votre code postal et pays de livraison pour calculer la conformité.
+                Renseignez le code postal et le pays de livraison pour calculer la conformité.
               </p>
-              <Button onClick={() => navigate('/habillage-urbain/totems')} className="bg-black hover:bg-gray-800 text-white px-8 py-6 text-lg rounded-xl shadow-lg">
-                Retour aux totems
-              </Button>
+              {retourTotem ? (
+                <div className="max-w-sm mx-auto space-y-4 text-left">
+                  <div>
+                    <Label htmlFor="postal-conformite" className="text-sm mb-2 block">
+                      Code postal
+                    </Label>
+                    <Input
+                      id="postal-conformite"
+                      value={editPostalCode}
+                      onChange={(e) => setEditPostalCode(e.target.value)}
+                      className="border-2 bg-white"
+                      placeholder="75001"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-sm mb-2 block">Pays</Label>
+                    <Select value={editCountry} onValueChange={setEditCountry}>
+                      <SelectTrigger className="border-2 bg-white">
+                        <SelectValue placeholder="Sélectionnez un pays" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="France">France</SelectItem>
+                        <SelectItem value="Belgique">Belgique</SelectItem>
+                        <SelectItem value="Luxembourg">Luxembourg</SelectItem>
+                        <SelectItem value="Allemagne">Allemagne</SelectItem>
+                        <SelectItem value="Suisse">Suisse</SelectItem>
+                        <SelectItem value="Italie">Italie</SelectItem>
+                        <SelectItem value="Monaco">Monaco</SelectItem>
+                        <SelectItem value="Andorre">Andorre</SelectItem>
+                        <SelectItem value="Espagne">Espagne</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    onClick={() => {
+                      if (!editPostalCode || !editCountry) return;
+                      localStorage.setItem(
+                        'deliveryInfo',
+                        JSON.stringify({ postalCode: editPostalCode, country: editCountry }),
+                      );
+                      setPostalCode(editPostalCode);
+                      setCountry(editCountry);
+                      setDeliveryAddress(`${editPostalCode}, ${editCountry}`);
+                      setWindZone(getWindZone(editPostalCode, editCountry));
+                    }}
+                    disabled={!editPostalCode || !editCountry}
+                    className="w-full bg-black hover:bg-gray-800 text-white"
+                  >
+                    Continuer
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => navigate(retourTotem)}
+                    className="w-full border border-gray-300"
+                  >
+                    Retour au totem
+                  </Button>
+                </div>
+              ) : (
+                <Button onClick={() => navigate('/habillage-urbain/totems')} className="bg-black hover:bg-gray-800 text-white px-8 py-6 text-lg rounded-xl shadow-lg">
+                  Retour aux totems
+                </Button>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -321,9 +403,9 @@ export function TotemCompliancePage() {
     <div className="min-h-screen pt-[var(--header-height)] bg-gray-50">
       <div className="max-w-7xl mx-auto px-4 pb-16">
         <div className="mb-8">
-          <Button variant="outline" onClick={() => navigate('/panier')} className="border border-gray-300 hover:bg-gray-100">
+          <Button variant="outline" onClick={() => navigate(retourTotem || '/panier')} className="border border-gray-300 hover:bg-gray-100">
             <ArrowLeft className="w-4 h-4 mr-2" />
-            Retour au panier
+            {retourTotem ? 'Retour au totem' : 'Retour au panier'}
           </Button>
         </div>
 
@@ -642,6 +724,19 @@ export function TotemCompliancePage() {
               </Button>
               <Button
                 onClick={() => {
+                  if (contexte) {
+                    enregistrerChoixConformite({
+                      retour: contexte.retour,
+                      productId: contexte.productId,
+                      retenu: false,
+                      parUnite: 0,
+                      prixUnitaire: null,
+                      nom: null,
+                      poids: null,
+                    });
+                    navigate(contexte.retour);
+                    return;
+                  }
                   totemItems.forEach(item => {
                     updateWindCompliance(item.id, true);
                   });

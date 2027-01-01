@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import {
   ecrirePeriodeLocation,
   lirePeriodeLocation,
+  periodeCoherente,
   periodeComplete,
   type PeriodeLocation,
 } from '../lib/periodeLocation';
@@ -186,7 +187,7 @@ export function ServicesSpecifiquesPage() {
   const changerPeriodeLocation = (periode: PeriodeLocation) => {
     setPeriodeLocation(periode);
     if (product) ecrirePeriodeLocation(product, periode);
-    if (periodeComplete(periode)) setPeriodeManquante(false);
+    if (periodeCoherente(periode)) setPeriodeManquante(false);
   };
 
   // État spécifique Panneau de chantier (Livraison + DÉPLOIEMENT)
@@ -265,9 +266,9 @@ export function ServicesSpecifiquesPage() {
   };
 
   const handleContinue = () => {
-    if (enLocation && !periodeComplete(periodeLocation)) {
+    if (enLocation && !periodeCoherente(periodeLocation)) {
       setPeriodeManquante(true);
-      toast.error('Choisissez la date de livraison et la date d\'enlèvement de votre location.');
+      toast.error('Choisissez une livraison à partir d\'aujourd\'hui et un enlèvement le même jour ou après.');
       document.getElementById('periode-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }

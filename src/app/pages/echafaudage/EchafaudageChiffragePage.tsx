@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Loader2, Minus, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
 import { SEOMeta } from '../../components/SEOMeta';
 import { ProgressSteps } from '../../components/ProgressSteps';
 import { Button } from '../../components/ui/button';
-import type { DevisEchafaudage, LigneAccompagnement, SolutionChiffree } from '../../api/echafaudage';
+import type { DevisEchafaudage, SolutionChiffree } from '../../api/echafaudage';
 import {
   POSES,
   TOILES,
@@ -31,48 +31,6 @@ function Rubrique({ numero, titre, children }: { numero?: number; titre: string;
       </h3>
       {children}
     </div>
-  );
-}
-
-const GROUPES: Array<[LigneAccompagnement['groupe'], string]> = [
-  ['conseil', 'Conseil et organisation'],
-  ['terrain', 'Déploiement terrain'],
-  ['complement', 'Prestations complémentaires'],
-  ['gestion', 'Prise en charge globale'],
-];
-
-const journees = (j: number) => `${j.toLocaleString('fr-FR')} j`;
-
-function DetailAccompagnement({ lignes }: { lignes: LigneAccompagnement[] }) {
-  return (
-    <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold text-black [&::-webkit-details-marker]:hidden">
-        <Plus className="h-4 w-4 group-open:hidden" aria-hidden="true" />
-        <Minus className="hidden h-4 w-4 group-open:block" aria-hidden="true" />
-        Détail de l'accompagnement
-      </summary>
-      {GROUPES.filter(([groupe]) => lignes.some((l) => l.groupe === groupe)).map(([groupe, titre]) => (
-        <div key={groupe} className="mt-3">
-          <p className="text-xs font-bold text-black">{titre}</p>
-          <ul className="mt-1 divide-y divide-slate-200">
-            {lignes
-              .filter((l) => l.groupe === groupe)
-              .map((l) => (
-                <li key={l.code} className="py-2">
-                  <div className="flex items-baseline justify-between gap-4">
-                    <span className="text-sm text-black">
-                      {l.titre}
-                      {l.jours ? <span className="text-gray-500"> · {journees(l.jours)}</span> : null}
-                    </span>
-                    <span className="whitespace-nowrap text-sm text-black">{euros(l.montant)}</span>
-                  </div>
-                  {l.description && <p className="text-xs text-gray-600">{l.description}</p>}
-                </li>
-              ))}
-          </ul>
-        </div>
-      ))}
-    </details>
   );
 }
 
@@ -114,8 +72,8 @@ function Colonne({
           {fourchetteEuros(dispositif.fourchette_basse, dispositif.fourchette_haute)}
         </p>
         <p className="text-xs text-gray-600">
-          Fourchette du prix coûtant : fournisseurs et prestataires,{' '}
-          {devis_urbanize.comprend_dispositif ? 'réglés par Urbanize.' : 'que vous réglez en direct.'}
+          Fourchette du dispositif,{' '}
+          {devis_urbanize.comprend_dispositif ? 'réglé par Urbanize.' : 'réglé en direct auprès des fournisseurs.'}
         </p>
 
         <div className="pt-2 text-xs text-gray-600">
@@ -140,7 +98,6 @@ function Colonne({
             Demande d'enseigne temporaire offerte ({euros(devis.tarifs_options.demande_enseigne)} HT)
           </p>
         )}
-        <DetailAccompagnement lignes={accompagnement.lignes} />
         {accompagnement.a_chiffrer.length > 0 && (
           <p className="text-xs text-gray-600">
             En sus, à définir avec vous et chiffré à part : {accompagnement.a_chiffrer.join(', ').toLowerCase()}.

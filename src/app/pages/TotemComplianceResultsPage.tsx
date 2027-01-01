@@ -7,7 +7,10 @@ import { ShieldCheck, Wind, Package, ArrowLeft, CheckCircle, AlertTriangle } fro
 import { useCart } from '../context/CartContext';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import { getTotemImage } from '../assets/totemImages';
-import { balastLineId } from '../lib/totemBallast';
+import {
+  enregistrerChoixConformite,
+  lireContexteConformite,
+} from '../lib/totemConformite';
 
 interface TotemBalastRequirement {
   totemId: string;
@@ -64,7 +67,25 @@ interface ComplianceResults {
 
 export function TotemComplianceResultsPage() {
   const navigate = useNavigate();
-  const { addItems, updateWindCompliance } = useCart();
+  const { closeSidebar } = useCart();
+  const contexte = lireContexteConformite();
+  const retourTotem = contexte?.retour || '/habillage-urbain/totems';
+
+  const revenirAuTotem = (retenu: boolean, parUnite: number) => {
+    closeSidebar();
+    if (contexte) {
+      enregistrerChoixConformite({
+        retour: contexte.retour,
+        productId: contexte.productId,
+        retenu,
+        parUnite: retenu ? parUnite : 0,
+        prixUnitaire: unitPrice,
+        nom: ballastName,
+        poids: unitWeight,
+      });
+    }
+    navigate(retourTotem);
+  };
   const [results, setResults] = useState<ComplianceResults | null>(null);
   /** Totems pour lesquels l'utilisateur accepte d'acheter les lests (pré-coché). */
   const [selected, setSelected] = useState<Record<string, boolean>>({});
@@ -100,65 +121,20 @@ export function TotemComplianceResultsPage() {
   const selectedPrice = selectedBalasts * unitPrice;
   const selectedWeight = selectedBalasts * unitWeight;
   const needsBalasts = (results?.totalBalasts ?? 0) > 0;
-  const compliantReqs =
-    results?.totemRequirements.filter((r) => r.balastsNeeded <= 0) ?? [];
-
-  const markCompliantTotems = () => {
-    compliantReqs.forEach((req) => updateWindCompliance(req.totemId, true));
-  };
 
   const handleAddSelectedBalasts = () => {
     if (!results) return;
-
-    const batch = selectedReqs.map((req) => ({
-      id: balastLineId(req.totemId),
-      type: 'totem' as const,
-      name: ballastName,
-      price: unitPrice,
-      quantity: req.balastsNeeded,
-      details: {
-        itemType: 'balast',
-        weight: unitWeight,
-        forTotemId: req.totemId,
-        forTotemName: req.totemName,
-        balastsPerUnit: req.balastsPerUnit ?? (req.totemQuantity && req.totemQuantity > 0
-          ? req.balastsNeeded / req.totemQuantity
-          : req.balastsNeeded),
-        balastsNeeded: req.balastsNeeded,
-        productId: results.ballastProduct?.product_id,
-        sku: results.ballastProduct?.client_sku,
-      },
-    }));
-
-    if (batch.length > 0) addItems(batch);
-
-    // Vert uniquement pour : conformes sans lest + ceux dont les lests sont cochés/ajoutés
-    markCompliantTotems();
-    selectedReqs.forEach((req) => updateWindCompliance(req.totemId, true));
-
-    // Totems non cochés avec besoin de lest → restent orange
-    results.totemRequirements.forEach((req) => {
-      if (req.balastsNeeded > 0 && !selected[req.totemId]) {
-        updateWindCompliance(req.totemId, false);
-      }
-    });
-
-    navigate('/panier');
+    const quantiteTotem = results.totemRequirements[0]?.totemQuantity || contexte?.quantity || 1;
+    revenirAuTotem(true, quantiteTotem > 0 ? selectedBalasts / quantiteTotem : selectedBalasts);
   };
 
   const handleContinueWithoutBalasts = () => {
     if (!results) return;
-    // Conformes sans lest → verts ; les autres restent orange (non normatif accepté)
-    markCompliantTotems();
-    results.totemRequirements.forEach((req) => {
-      if (req.balastsNeeded > 0) updateWindCompliance(req.totemId, false);
-    });
-    navigate('/panier');
+    revenirAuTotem(false, 0);
   };
 
   const handleMarkAllCompliantNoNeed = () => {
-    markCompliantTotems();
-    navigate('/panier');
+    revenirAuTotem(true, 0);
   };
 
   if (!results) {
@@ -268,7 +244,7 @@ export function TotemComplianceResultsPage() {
           <CardContent className="p-6">
             <h2 className="text-xl font-bold text-black mb-2">Exigences de lestage par totem</h2>
             <p className="text-sm text-gray-600 mb-6">
-              Cochez les lests supplémentaires à ajouter au panier — chaque totem a sa propre quantité (× nombre d'unités).
+              Cochez les lests à retenir sur la fiche du totem — chaque totem a sa propre quantité (× nombre d'unités).
             </p>
             <div className="space-y-3">
               {results.totemRequirements.map((req) => {
@@ -408,14 +384,14 @@ export function TotemComplianceResultsPage() {
                         className="w-full bg-black hover:bg-gray-800 text-white py-6 text-lg font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all disabled:opacity-50"
                       >
                         <Package className="w-5 h-5 mr-2" />
-                        Ajouter {selectedBalasts} lest(s) au panier — {selectedPrice.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ HT
+                        {`Retenir ${selectedBalasts} lest(s) — ${selectedPrice.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}€ HT`}
                       </Button>
                       <Button
                         onClick={handleContinueWithoutBalasts}
                         variant="outline"
                         className="w-full border-2 border-orange-300 text-orange-800 hover:bg-orange-50 py-3 rounded-xl"
                       >
-                        Continuer sans lestage (marqueur orange — hors norme)
+                        Continuer sans lestage
                       </Button>
                     </div>
                   </>

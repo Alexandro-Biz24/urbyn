@@ -1,4 +1,12 @@
-import { differenceInCalendarDays, format, parseISO, startOfToday } from 'date-fns'
+import {
+  differenceInCalendarDays,
+  differenceInCalendarMonths,
+  format,
+  getDate,
+  isBefore,
+  parseISO,
+  startOfToday,
+} from 'date-fns'
 
 // Période de location choisie par le client, par produit (totem, massif béton…).
 // Conservée en sessionStorage pour suivre le client d'une étape à l'autre.
@@ -52,9 +60,14 @@ export function lirePeriodeLocation(produit: string): PeriodeLocation {
     const parsed = parseISO(iso)
     return Number.isNaN(parsed.getTime()) ? undefined : parsed
   }
+  const debut = date(stockee.debut)
+  const fin = date(stockee.fin)
+  const debutValide = debut && !isBefore(debut, startOfToday()) ? debut : undefined
+  const finValide =
+    debutValide && fin && !isBefore(fin, debutValide) ? fin : undefined
   return {
-    debut: date(stockee.debut),
-    fin: date(stockee.fin),
+    debut: debutValide,
+    fin: finValide,
     creneauLivraison: creneauValide(stockee.creneauLivraison),
     creneauEnlevement: creneauValide(stockee.creneauEnlevement),
   }
@@ -81,10 +94,29 @@ export function periodeComplete(periode: PeriodeLocation): boolean {
   return Boolean(periode.debut && periode.fin)
 }
 
+/** Livraison à partir d'aujourd'hui, enlèvement le même jour ou après. */
+export function periodeCoherente(periode: PeriodeLocation): boolean {
+  if (!periode.debut || !periode.fin) return false
+  if (isBefore(periode.debut, startOfToday())) return false
+  if (isBefore(periode.fin, periode.debut)) return false
+  return true
+}
+
 /** Durée de la location en jours, premier et dernier jour compris. */
 export function dureeEnJours(periode: PeriodeLocation): number | null {
-  if (!periode.debut || !periode.fin) return null
+  if (!periodeCoherente(periode) || !periode.debut || !periode.fin) return null
   return differenceInCalendarDays(periode.fin, periode.debut) + 1
+}
+
+/**
+ * Durée facturée en mois.
+ * Un mois commencé compte pour un. Au-delà de 13 mois, la colonne « 13+ » s'applique.
+ */
+export function moisDeLocation(periode: PeriodeLocation): number | null {
+  if (!periodeCoherente(periode) || !periode.debut || !periode.fin) return null
+  let mois = differenceInCalendarMonths(periode.fin, periode.debut)
+  if (getDate(periode.fin) > getDate(periode.debut)) mois += 1
+  return Math.max(1, mois)
 }
 
 /** Le début est trop proche de la demande : le client doit nous contacter. */

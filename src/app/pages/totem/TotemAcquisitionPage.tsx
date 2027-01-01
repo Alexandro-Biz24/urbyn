@@ -9,6 +9,7 @@ import { imgCaissonBoisVignette } from '../../assets/images'
 import {
   fetchTotemFamilies,
   formatPriceEur,
+  formatPrixFeuille,
   type TotemFamily,
 } from '../../api/totem'
 import { totemCatalogEntryPrice } from '../../lib/totemDiscount'
@@ -106,7 +107,7 @@ export function TotemAcquisitionPage() {
                     />
                     <div className="absolute top-4 right-4 bg-white px-3 py-1 rounded-2xl border-2 border-black text-right">
                       <span className="font-bold text-sm text-black">
-                        À partir de {formatPriceEur(totemCatalogEntryPrice(family.min_price))}€ HT
+                        À partir de {family.price_appel != null ? formatPrixFeuille(family.price_appel) : formatPriceEur(totemCatalogEntryPrice(family.min_price))}€ HT
                         {loyerMensuelTotem(family.name, family.min_dimensions_label) !== null && (
                           <span className="block whitespace-nowrap">ou {formatPriceEur(loyerMensuelTotem(family.name, family.min_dimensions_label)!)}€ HT/mois</span>
                         )}

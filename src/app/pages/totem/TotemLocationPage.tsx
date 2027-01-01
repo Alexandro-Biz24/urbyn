@@ -8,16 +8,18 @@ import { ProgressSteps } from '../../components/ProgressSteps'
 import { imgCaissonBoisVignette } from '../../assets/images'
 import {
   fetchTotemFamilies,
-  formatPriceEur,
+  formatPrixFeuille,
   type TotemFamily,
 } from '../../api/totem'
-import { totemCatalogEntryPrice } from '../../lib/totemDiscount'
+import { loyerSelonDuree } from '../../lib/totemDiscount'
+import { lirePeriodeLocation, moisDeLocation } from '../../lib/periodeLocation'
 
 export function TotemLocationPage() {
   const navigate = useNavigate()
   const [families, setFamilies] = useState<TotemFamily[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const mois = moisDeLocation(lirePeriodeLocation('totem'))
 
   useEffect(() => {
     let cancelled = false
@@ -70,7 +72,11 @@ export function TotemLocationPage() {
             <h1 className="text-4xl font-bold text-black">Totem — Location</h1>
             <span className="bg-black text-white text-sm font-bold px-3 py-1 rounded-full">Location</span>
           </div>
-          <p className="text-gray-600">Choisissez le modèle disponible à la location</p>
+          <p className="text-gray-600">
+            {mois
+              ? `Loyer mensuel pour une location de ${mois} mois${mois > 13 ? ' (tarif 13 mois et plus)' : ''}`
+              : 'Choisissez le modèle disponible à la location'}
+          </p>
         </div>
 
         {loading ? (
@@ -80,8 +86,10 @@ export function TotemLocationPage() {
         ) : families.length === 0 ? (
           <p className="text-gray-500">Aucun modèle Location disponible pour le moment.</p>
         ) : (
-          <div className="grid md:grid-cols-2 max-w-3xl gap-6">
-            {families.map((family) => (
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {families.map((family) => {
+              const loyer = loyerSelonDuree(family.loyers, mois) ?? family.price_appel
+              return (
               <Card
                 key={family.family_catalog_id}
                 className="cursor-pointer hover:shadow-2xl transition-all group overflow-hidden"
@@ -98,7 +106,9 @@ export function TotemLocationPage() {
                     />
                     <div className="absolute top-4 right-4 bg-white px-3 py-1 rounded-full border-2 border-black">
                       <span className="font-bold text-sm text-black">
-                        À partir de {formatPriceEur(totemCatalogEntryPrice(family.min_price))}€ HT
+                        {loyer != null
+                          ? `À partir de ${formatPrixFeuille(loyer)}€ HT / mois`
+                          : 'Loyer sur la feuille'}
                       </span>
                     </div>
                   </div>
@@ -115,7 +125,8 @@ export function TotemLocationPage() {
                   </div>
                 </CardContent>
               </Card>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

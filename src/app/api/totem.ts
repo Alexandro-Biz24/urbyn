@@ -1,4 +1,5 @@
 import { apiFetch } from './client'
+import { loadSession } from './auth'
 
 export type TotemOffer = 'Acquisition' | 'Location'
 
@@ -9,6 +10,8 @@ export interface TotemFamily {
   display_name: string
   description: string | null
   min_price: number
+  price_appel?: number | null
+  loyers?: number[] | null
   currency: string
   product_count: number
   min_dimensions_label?: string | null
@@ -36,6 +39,11 @@ export interface TotemProduct {
   product_name: string
   client_sku: string | null
   price: number
+  price_lt5?: number | null
+  price_5?: number | null
+  price_10?: number | null
+  price_appel?: number | null
+  loyers?: number[] | null
   currency: string
   dimensions_label: string | null
   dimensions: TotemProductDimensions
@@ -57,6 +65,11 @@ export interface TotemProductDetail {
   product_name: string
   client_sku: string | null
   price: number
+  price_lt5?: number | null
+  price_5?: number | null
+  price_10?: number | null
+  price_appel?: number | null
+  loyers?: number[] | null
   currency: string
   description: string | null
   dimensions_label: string | null
@@ -159,8 +172,64 @@ export function fetchTotemBallasts(): Promise<TotemBallastsResponse> {
   return apiFetch('/api/v1/client-portal/totem/ballasts')
 }
 
+export interface TotemDevisAdresse {
+  company?: string
+  street: string
+  street2: string
+  postalCode: string
+  city: string
+  country: string
+  specialInstructions: string
+}
+
+export interface TotemDevisDemande {
+  mode: 'acquisition' | 'location'
+  produit: string
+  quantite: number
+  mois?: number | null
+  loyer_mensuel_ht?: number | null
+  debut?: string | null
+  fin?: string | null
+  jours?: number | null
+  description: string
+  prix_unitaire_ht: number
+  panneaux: boolean
+  panneaux_quantite: number
+  panneaux_unitaire_ht: number
+  panneau_format: string
+  installation_ht: number
+  livraison_ht: number
+  conformite: boolean
+  lests_quantite: number
+  assurance_ht: number
+  valeur_marchande_ht: number
+  adresse: TotemDevisAdresse
+}
+
+/** Envoie le devis à l'email du compte connecté. Le serveur refuse tout autre email. */
+export function recevoirDevisTotem(demande: TotemDevisDemande): Promise<{ email: string; number: string }> {
+  const session = loadSession()
+  if (!session) throw new Error('Non connecté')
+  return apiFetch('/api/v1/totem/devis', {
+    method: 'POST',
+    body: JSON.stringify({
+      session: { user_id: session.user_id, email: session.email },
+      ...demande,
+    }),
+  })
+}
+
 export function formatPriceEur(value: number): string {
   return new Intl.NumberFormat('fr-FR', {
     maximumFractionDigits: 0,
   }).format(Math.round(value))
+}
+
+/** Prix de la feuille, avec les centimes quand la case n'est pas un euro rond. */
+export function formatPrixFeuille(value: number): string {
+  const entier = Math.abs(value - Math.round(value)) < 0.001
+  return new Intl.NumberFormat('fr-FR', {
+    minimumFractionDigits: entier ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(value)
 }
